@@ -260,9 +260,13 @@ test_that("covariance_na_at_aliased_and_unconverged", {
 test_that("covariance_singular_iterate_pseudoinverse", {
     d <- vglm_sim_data(n = 300L, p = 2L, K = 3L, seed = 3L)
     set.seed(1L)
-    # Not structurally aliased (relative residual 1e-7 is above the 1e-11
-    # rule), but the scaled information has two singular values near 1e-14.
-    x <- cbind(d$x, near = d$x[, "x1"] + 1e-7 * rnorm(nrow(d$x)))
+    # Not structurally aliased (relative residual 1e-6 is above the 1e-11
+    # rule), but the scaled information has two singular values near 1e-13,
+    # below the 1e-12 condition threshold. They are far enough above rounding
+    # error (about 1e-15 here) that the pseudoinverse is well determined; a
+    # smaller perturbation leaves them at rounding level, and the pseudoinverse
+    # then differs across platforms by several percent.
+    x <- cbind(d$x, near = d$x[, "x1"] + 1e-6 * rnorm(nrow(d$x)))
     a <- largek_inputs(x, y = d$y)
     fit <- fastglm:::vglm_fit_dense(x, a$codes, a$counts, a$weights, a$offset,
                                     a$constraints, "multinomial", a$K, 1L, FALSE,
@@ -274,9 +278,9 @@ test_that("covariance_singular_iterate_pseudoinverse", {
     Ci <- fit$cov.unscaled / outer(s, s)     # pseudoinverse of the scaled information
     C <- I * outer(s, s)
     scale <- max(abs(Ci))
-    # The pseudoinverse is ill determined at this conditioning, so the
-    # comparison with MASS::ginv is at 5e-2 of the largest entry.
-    expect_max_diff(Ci / scale, MASS::ginv(C, tol = 1e-15) / scale, 5e-2)
+    # At this conditioning the pseudoinverse is determined to about 1e-3 of
+    # its largest entry, so the comparison with MASS::ginv is at 1e-2.
+    expect_max_diff(Ci / scale, MASS::ginv(C, tol = 1e-15) / scale, 1e-2)
     expect_max_diff(Ci / scale, t(Ci) / scale, 1e-12)
     expect_max_diff(fit$cov.unscaled, t(fit$cov.unscaled) , 1e-8 * max(1, max(abs(fit$cov.unscaled))))
 })
