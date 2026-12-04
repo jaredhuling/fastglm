@@ -216,10 +216,13 @@ inline bool build_constrained_update(const BlockSource& blocks, int p, const Eig
     // after a release); their targets are kept.
     cand = beta_unconstrained;
     if (!held.empty() && !constrained_wls(blocks, p, held, XAt, c, normal_equations, cand)) return false;
-    for (int round = 0; round < p; ++round) {
+    // Up to p rows can be held; with p linearly independent rows the update
+    // is the point that satisfies their targets. The last round only checks
+    // the update made with p rows held.
+    for (int round = 0; round <= p; ++round) {
         const std::vector<BoundaryRow> bad = invalid_rows(blocks, cand, valid);
         if (bad.empty()) return true;
-        if ((int)held.size() >= p - 1) return false;
+        if ((int)held.size() >= p) return false;
         int jbest = -1; double tbest = 2, e0best = 0, dbest = 0;
         for (int j = 0; j < (int)bad.size(); ++j) {
             if (std::find(held.begin(), held.end(), bad[j].id) != held.end()) continue;

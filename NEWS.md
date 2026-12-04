@@ -1,5 +1,12 @@
 # fastglm 0.1.5
 
+## CRAN check warnings
+
+* With Eigen 5 ('RcppEigen' 0.5.0), the SVD method (`method = 5`) passes its
+  computation options as a class template parameter instead of to
+  `compute()`, which Eigen 5 deprecates. This removes the installation
+  warnings on the CRAN r-devel-linux-x86_64-fedora-gcc check for 0.1.4.
+
 ## Threads
 
 * The compiled computations of every model class can run on several

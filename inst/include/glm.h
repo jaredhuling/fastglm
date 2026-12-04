@@ -28,6 +28,16 @@ using Eigen::VectorXd;
 using Eigen::Upper;
 using Eigen::EigenBase;
 
+// Eigen 5 takes the SVD computation options as a class template parameter and
+// deprecates passing them to compute(); Eigen 3.4 has no such parameter.
+#if EIGEN_VERSION_AT_LEAST(3, 4, 90)
+typedef BDCSVD<MatrixXd, ComputeThinU | ComputeThinV> ThinBDCSVD;
+inline void compute_thin_svd(ThinBDCSVD &svd, const MatrixXd &x) { svd.compute(x); }
+#else
+typedef BDCSVD<MatrixXd> ThinBDCSVD;
+inline void compute_thin_svd(ThinBDCSVD &svd, const MatrixXd &x) { svd.compute(x, ComputeThinU | ComputeThinV); }
+#endif
+
 
 class glm: public GlmBase<Eigen::VectorXd, Eigen::MatrixXd> //Eigen::SparseVector<double>
 {
@@ -97,7 +107,7 @@ protected:
     
     FullPivHouseholderQR<MatrixXd> FPQR;
     ColPivHouseholderQR<MatrixXd> PQR;
-    BDCSVD<MatrixXd> bSVD;
+    ThinBDCSVD bSVD;
     HouseholderQR<MatrixXd> QR;
     LLT<MatrixXd>  Ch;
     LDLT<MatrixXd> ChD;
@@ -928,7 +938,7 @@ protected:
                 Pmat = FPQR.colsPermutation();
                 rank = FPQR.rank();
             } else if (type == 5) {
-                bSVD.compute(WX, ComputeThinU | ComputeThinV);
+                compute_thin_svd(bSVD, WX);
                 rank = bSVD.rank();
             }
             factor_ready = true;
@@ -1106,7 +1116,7 @@ protected:
             }
         } else if (type == 5)
         {
-            bSVD.compute(WX, ComputeThinU | ComputeThinV);
+            compute_thin_svd(bSVD, WX);
             rank                               = bSVD.rank();
             beta                               = bSVD.solve(wz);
             //FIXME: Check on the permutation in the LDLT and incorporate it in

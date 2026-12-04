@@ -1,10 +1,18 @@
 ## Update to 'fastglm' 0.1.5
 
-This update follows 0.1.4 (published 2026-11-11) closely because it corrects
-fits that could be reported as converged when they were not at the maximum of
-the likelihood, so that earlier versions could return incorrect estimates
-without a warning. We think users should receive the correction promptly; the
-change log in NEWS.md lists each case.
+This update follows 0.1.4 (published 2026-11-11) closely for two reasons.
+
+First, it fixes the significant warnings in the CRAN check of 0.1.4 on
+r-devel-linux-x86_64-fedora-gcc. With 'RcppEigen' 0.5.0 (Eigen 5),
+`Eigen::BDCSVD::compute(x, options)` is deprecated, and fastglm called it in
+`inst/include/glm.h`. The options are now passed as a class template parameter
+under Eigen 5, and the call is unchanged under Eigen 3.4. The package installs
+without deprecation warnings with both 'RcppEigen' 0.3.4.0.2 and 0.5.0.1-1.
+
+Second, it corrects fits that could be reported as converged when they were
+not at the maximum of the likelihood, so that earlier versions could return
+incorrect estimates without a warning. We think users should receive the
+correction promptly; the change log in NEWS.md lists each case.
 
 * Convergence is now reported only when the predicted improvement from one
   more step (the Fisher or Newton decrement) is negligible, rather than when
