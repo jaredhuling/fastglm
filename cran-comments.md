@@ -38,20 +38,20 @@ unchanged within the convergence tolerance.
 
 ## Test environments
 
-* local macOS (aarch64), R 4.5.1
-* win-builder: R-devel (Windows, gcc 14.3.0)
-* R-hub: Linux (R-devel), Windows (R-devel), valgrind, clang-asan,
-  clang-ubsan
+* local macOS (aarch64), R 4.5.1, with 'RcppEigen' 0.3.4.0.2 and 0.5.0.1-1
+* win-builder: R-devel (2026-11-17 r90926) and R-release (4.6.2)
+* R-hub: Linux (R-devel), Windows (R-devel), macOS arm64 (R-devel), and M1
+  sanitizers, with 'RcppEigen' 0.3.4.0.2; gcc 16, clang-asan, and
+  clang-ubsan, with 'RcppEigen' 0.5.0.1-1; and valgrind
 
 ## R CMD check results
 
-0 errors | 0 warnings | 1 note
+0 errors | 0 warnings | 0 notes
 
-* "Days since last update" (see above), on win-builder. The R-hub checks
-  finish with status OK.
-
-valgrind reports no memory errors or leaks, and the sanitizer builds report
-no runtime errors.
+The submission will note that 0.1.4 was published on 2026-11-11; the reasons
+for the quick update are given above. The sanitizer builds report no runtime
+errors. Under valgrind the examples report no memory errors or leaks; the tests
+exceeded the 6-hour limit of the R-hub valgrind job before finishing.
 
 ## Reverse dependencies
 
