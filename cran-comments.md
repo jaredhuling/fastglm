@@ -55,7 +55,9 @@ exceeded the 6-hour limit of the R-hub valgrind job before finishing.
 
 ## Reverse dependencies
 
-PENDING. There are 12 reverse dependencies (Depends, Imports, LinkingTo):
-crctStepdown, ddecompose, did, DRDID, FBMS, GWASinlps, HTRX, SEQTaRget,
-sffdr, simstudy, swaglm, triplediff; and 6 that suggest fastglm: btergm,
-familiar, mfp2, parglm, plsRglm, registr.
+We checked all 18 reverse dependencies (12 that depend on, import, or link to
+fastglm and 6 that suggest it), comparing R CMD check results with 0.1.4 and
+with this version.
+
+* We saw 0 new problems
+* We failed to check 0 packages
