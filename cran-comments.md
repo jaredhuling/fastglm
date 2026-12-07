@@ -1,3 +1,13 @@
+## Resubmission
+
+The first submission of 0.1.5 had one NOTE on r-devel-windows-x86_64:
+"Overall checktime 16 min > 10 min". Seven of those minutes were the test
+suite. On CRAN the tests now run only the core test files (about 1500 tests
+covering fitting, convergence, the families, sparse, big.matrix and streamed
+data, and the count, ordinal, and multinomial models); the full suite of about
+15000 tests runs when NOT_CRAN is "true". Locally the tests as run on CRAN
+now take 5 seconds instead of about 80.
+
 ## Update to 'fastglm' 0.1.5
 
 This update follows 0.1.4 (published 2026-11-11) closely for two reasons.
