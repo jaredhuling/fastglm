@@ -17,7 +17,7 @@
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">fastglm</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.3</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.5</span>
       </span>
     </div>
 
@@ -53,10 +53,18 @@
     <li>
       <a href="../articles/ordinal-fastglm.html">Ordered outcomes and cumulative-link models with fastglm</a>
     </li>
+    <li>
+      <a href="../articles/multinom-fastglm.html">Multinomial logit models with fastglm</a>
+    </li>
     <li class="divider">
     <li class="dropdown-header">Large data</li>
     <li>
       <a href="../articles/large-data-fastglm.html">Large-data estimation and inference with fastglm</a>
+    </li>
+    <li class="divider">
+    <li class="dropdown-header">Other packages</li>
+    <li>
+      <a href="../articles/ecosystem-fastglm.html">Using fastglm with emmeans, broom, and tidymodels</a>
     </li>
     <li class="divider">
     <li class="dropdown-header">Performance and stability</li>
@@ -64,10 +72,7 @@
       <a href="../articles/benchmarks-fastglm.html">Benchmark Study for 'fastglm'</a>
     </li>
     <li>
-      <a href="../articles/nb-convergence-fastglm.html">Negative Binomial Convergence: fastglm vs MASS</a>
-    </li>
-    <li>
-      <a href="../articles/nb-stability-fastglm.html">Negative Binomial Stability Benchmark: fastglm vs MASS</a>
+      <a href="../articles/stability-fastglm.html">Numerical stability of fastglm</a>
     </li>
   </ul></li>
 <li>
@@ -160,6 +165,18 @@
         </td>
         <td><p>Two-part regression for nonnegative continuous outcomes</p></td>
       </tr></tbody><tbody><tr><th colspan="2">
+          <h2 id="multinomial-models">Multinomial models <a href="#multinomial-models" class="anchor" aria-hidden="true"></a></h2>
+          <p class="section-desc"></p>
+        </th>
+      </tr></tbody><tbody><tr><td>
+          <p><code><a href="fastglm_multinom.html">fastglm_multinom()</a></code> </p>
+        </td>
+        <td><p>Fit a multinomial logit model</p></td>
+      </tr><tr><td>
+          <p><code><a href="fastglm-vglm-methods.html">coef(<i>&lt;fastglm_vglm&gt;</i>)</a></code> <code><a href="fastglm-vglm-methods.html">vcov(<i>&lt;fastglm_vglm&gt;</i>)</a></code> <code><a href="fastglm-vglm-methods.html">confint(<i>&lt;fastglm_vglm&gt;</i>)</a></code> <code><a href="fastglm-vglm-methods.html">logLik(<i>&lt;fastglm_vglm&gt;</i>)</a></code> <code><a href="fastglm-vglm-methods.html">nobs(<i>&lt;fastglm_vglm&gt;</i>)</a></code> <code><a href="fastglm-vglm-methods.html">deviance(<i>&lt;fastglm_vglm&gt;</i>)</a></code> <code><a href="fastglm-vglm-methods.html">fitted(<i>&lt;fastglm_vglm&gt;</i>)</a></code> <code><a href="fastglm-vglm-methods.html">model.matrix(<i>&lt;fastglm_vglm&gt;</i>)</a></code> <code><a href="fastglm-vglm-methods.html">residuals(<i>&lt;fastglm_vglm&gt;</i>)</a></code> <code><a href="fastglm-vglm-methods.html">print(<i>&lt;fastglm_vglm&gt;</i>)</a></code> <code><a href="fastglm-vglm-methods.html">summary(<i>&lt;fastglm_vglm&gt;</i>)</a></code> <code><a href="fastglm-vglm-methods.html">print(<i>&lt;summary.fastglm_vglm&gt;</i>)</a></code> <code><a href="fastglm-vglm-methods.html">predict(<i>&lt;fastglm_vglm&gt;</i>)</a></code> </p>
+        </td>
+        <td><p>Methods for vector GLM fits</p></td>
+      </tr></tbody><tbody><tr><th colspan="2">
           <h2 id="ordinal-models">Ordinal models <a href="#ordinal-models" class="anchor" aria-hidden="true"></a></h2>
           <p class="section-desc"></p>
         </th>
@@ -220,6 +237,10 @@
         </td>
         <td><p>Heteroskedasticity-consistent (HC) variance estimators for `fastglm` objects</p></td>
       </tr><tr><td>
+          <p><code><a href="vcovHC.fastglm_count.html">vcovHC.fastglm_hurdle()</a></code> <code><a href="vcovHC.fastglm_count.html">vcovHC.fastglm_zi()</a></code> <code><a href="vcovHC.fastglm_count.html">vcovHC.fastglm_truncated()</a></code> </p>
+        </td>
+        <td><p>Robust covariance for count models through sandwich</p></td>
+      </tr><tr><td>
           <p><code><a href="confint.fastglm.html">confint(<i>&lt;fastglm&gt;</i>)</a></code> </p>
         </td>
         <td><p>Confidence intervals for GLM coefficients</p></td>
@@ -234,7 +255,7 @@
       </tr><tr><td>
           <p><code><a href="fastglm_score_test.html">fastglm_score_test()</a></code> </p>
         </td>
-        <td><p>Score tests for ordinal model terms and coefficient contrasts</p></td>
+        <td><p>Score tests for model terms and coefficient contrasts</p></td>
       </tr><tr><td>
           <p><code><a href="fastglm_profile_test.html">fastglm_profile_test()</a></code> </p>
         </td>
@@ -246,7 +267,7 @@
       </tr><tr><td>
           <p><code><a href="fastglm_bootstrap.html">fastglm_bootstrap()</a></code> <code><a href="fastglm_bootstrap.html">print(<i>&lt;fastglm_bootstrap&gt;</i>)</a></code> </p>
         </td>
-        <td><p>Refit bootstrap uncertainty for GLMs, count models, and ordinal models</p></td>
+        <td><p>Refit bootstrap uncertainty for GLMs, count, ordinal, and multinomial models</p></td>
       </tr><tr><td>
           <p><code><a href="fastglm_average.html">fastglm_average()</a></code> </p>
         </td>
@@ -254,7 +275,7 @@
       </tr><tr><td>
           <p><code><a href="fastglm_marginal_effects.html">fastglm_marginal_effects()</a></code> </p>
         </td>
-        <td><p>Average marginal effects for ordinal probabilities</p></td>
+        <td><p>Average marginal effects</p></td>
       </tr></tbody><tbody><tr><th colspan="2">
           <h2 id="repeated-fits-with-a-common-design">Repeated fits with a common design <a href="#repeated-fits-with-a-common-design" class="anchor" aria-hidden="true"></a></h2>
           <p class="section-desc"></p>
@@ -307,6 +328,38 @@
           <p><code><a href="predict.fastglm_ordinal_stream.html">predict(<i>&lt;fastglm_ordinal_stream&gt;</i>)</a></code> <code><a href="predict.fastglm_ordinal_stream.html">residuals(<i>&lt;fastglm_ordinal_stream&gt;</i>)</a></code> </p>
         </td>
         <td><p>Predictions and residuals from an ordinal source fit</p></td>
+      </tr><tr><td>
+          <p><code><a href="fastglm_threads.html">fastglm_threads()</a></code> </p>
+        </td>
+        <td><p>Number of threads used by fastglm</p></td>
+      </tr></tbody><tbody><tr><th colspan="2">
+          <h2 id="model-comparison">Model comparison <a href="#model-comparison" class="anchor" aria-hidden="true"></a></h2>
+          <p class="section-desc"></p>
+        </th>
+      </tr></tbody><tbody><tr><td>
+          <p><code><a href="anova.fastglm.html">anova(<i>&lt;fastglm&gt;</i>)</a></code> <code><a href="anova.fastglm.html">anova(<i>&lt;fastglm_stream&gt;</i>)</a></code> <code><a href="anova.fastglm.html">anova(<i>&lt;fastglm_nb&gt;</i>)</a></code> <code><a href="anova.fastglm.html">anova(<i>&lt;fastglm_zi&gt;</i>)</a></code> <code><a href="anova.fastglm.html">anova(<i>&lt;fastglm_hurdle&gt;</i>)</a></code> <code><a href="anova.fastglm.html">anova(<i>&lt;fastglm_truncated&gt;</i>)</a></code> <code><a href="anova.fastglm.html">anova(<i>&lt;fastglm_ordinal&gt;</i>)</a></code> <code><a href="anova.fastglm.html">anova(<i>&lt;fastglm_vglm&gt;</i>)</a></code> <code><a href="anova.fastglm.html">anova(<i>&lt;fastglmFit&gt;</i>)</a></code> </p>
+        </td>
+        <td><p>Likelihood ratio tests for nested fastglm models</p></td>
+      </tr><tr><td>
+          <p><code><a href="drop1.fastglm.html">drop1(<i>&lt;fastglm&gt;</i>)</a></code> <code><a href="drop1.fastglm.html">drop1(<i>&lt;fastglm_stream&gt;</i>)</a></code> <code><a href="drop1.fastglm.html">drop1(<i>&lt;fastglm_nb&gt;</i>)</a></code> <code><a href="drop1.fastglm.html">drop1(<i>&lt;fastglm_zi&gt;</i>)</a></code> <code><a href="drop1.fastglm.html">drop1(<i>&lt;fastglm_hurdle&gt;</i>)</a></code> <code><a href="drop1.fastglm.html">drop1(<i>&lt;fastglm_truncated&gt;</i>)</a></code> <code><a href="drop1.fastglm.html">drop1(<i>&lt;fastglm_ordinal&gt;</i>)</a></code> <code><a href="drop1.fastglm.html">drop1(<i>&lt;fastglm_vglm&gt;</i>)</a></code> <code><a href="drop1.fastglm.html">extractAIC(<i>&lt;fastglm&gt;</i>)</a></code> <code><a href="drop1.fastglm.html">extractAIC(<i>&lt;fastglm_nb&gt;</i>)</a></code> <code><a href="drop1.fastglm.html">extractAIC(<i>&lt;fastglm_zi&gt;</i>)</a></code> <code><a href="drop1.fastglm.html">extractAIC(<i>&lt;fastglm_hurdle&gt;</i>)</a></code> <code><a href="drop1.fastglm.html">extractAIC(<i>&lt;fastglm_truncated&gt;</i>)</a></code> <code><a href="drop1.fastglm.html">extractAIC(<i>&lt;fastglm_ordinal&gt;</i>)</a></code> <code><a href="drop1.fastglm.html">extractAIC(<i>&lt;fastglm_vglm&gt;</i>)</a></code> <code><a href="drop1.fastglm.html">drop1(<i>&lt;fastglmFit&gt;</i>)</a></code> </p>
+        </td>
+        <td><p>Single term deletions for fastglm models</p></td>
+      </tr><tr><td>
+          <p><code><a href="update-fastglm.html">update(<i>&lt;fastglm_nb&gt;</i>)</a></code> <code><a href="update-fastglm.html">update(<i>&lt;fastglm_truncated&gt;</i>)</a></code> <code><a href="update-fastglm.html">update(<i>&lt;fastglm_stream&gt;</i>)</a></code> <code><a href="update-fastglm.html">update(<i>&lt;fastglm_source&gt;</i>)</a></code> </p>
+        </td>
+        <td><p>Update and refit a model</p></td>
+      </tr></tbody><tbody><tr><th colspan="2">
+          <h2 id="other-packages">Other packages <a href="#other-packages" class="anchor" aria-hidden="true"></a></h2>
+          <p class="section-desc"></p>
+        </th>
+      </tr></tbody><tbody><tr><td>
+          <p><code><a href="fastglm-emmeans.html">recover_data(<i>&lt;fastglm&gt;</i>)</a></code> <code><a href="fastglm-emmeans.html">emm_basis(<i>&lt;fastglm&gt;</i>)</a></code> <code><a href="fastglm-emmeans.html">recover_data(<i>&lt;fastglm_nb&gt;</i>)</a></code> <code><a href="fastglm-emmeans.html">emm_basis(<i>&lt;fastglm_nb&gt;</i>)</a></code> <code><a href="fastglm-emmeans.html">recover_data(<i>&lt;fastglm_truncated&gt;</i>)</a></code> <code><a href="fastglm-emmeans.html">emm_basis(<i>&lt;fastglm_truncated&gt;</i>)</a></code> <code><a href="fastglm-emmeans.html">recover_data(<i>&lt;fastglm_zi&gt;</i>)</a></code> <code><a href="fastglm-emmeans.html">emm_basis(<i>&lt;fastglm_zi&gt;</i>)</a></code> <code><a href="fastglm-emmeans.html">recover_data(<i>&lt;fastglm_hurdle&gt;</i>)</a></code> <code><a href="fastglm-emmeans.html">emm_basis(<i>&lt;fastglm_hurdle&gt;</i>)</a></code> <code><a href="fastglm-emmeans.html">recover_data(<i>&lt;fastglm_twopart&gt;</i>)</a></code> <code><a href="fastglm-emmeans.html">emm_basis(<i>&lt;fastglm_twopart&gt;</i>)</a></code> <code><a href="fastglm-emmeans.html">recover_data(<i>&lt;fastglm_ordinal&gt;</i>)</a></code> <code><a href="fastglm-emmeans.html">emm_basis(<i>&lt;fastglm_ordinal&gt;</i>)</a></code> <code><a href="fastglm-emmeans.html">emm_basis(<i>&lt;fastglm_ordinal_partial&gt;</i>)</a></code> <code><a href="fastglm-emmeans.html">recover_data(<i>&lt;fastglm_vglm&gt;</i>)</a></code> <code><a href="fastglm-emmeans.html">emm_basis(<i>&lt;fastglm_vglm&gt;</i>)</a></code> </p>
+        </td>
+        <td><p>Estimated marginal means with emmeans</p></td>
+      </tr><tr><td>
+          <p><code><a href="fastglm-augment.html">augment.fastglm()</a></code> <code><a href="fastglm-augment.html">augment.fastglmFit()</a></code> <code><a href="fastglm-augment.html">augment.fastglm_hurdle()</a></code> <code><a href="fastglm-augment.html">augment.fastglm_zi()</a></code> <code><a href="fastglm-augment.html">augment.fastglm_truncated()</a></code> <code><a href="fastglm-augment.html">augment.fastglm_vglm()</a></code> </p>
+        </td>
+        <td><p>Augment a fastglm fit with predictions and residuals</p></td>
       </tr></tbody><tbody><tr><th colspan="2">
           <h2 id="diagnostics-and-reporting">Diagnostics and reporting <a href="#diagnostics-and-reporting" class="anchor" aria-hidden="true"></a></h2>
           <p class="section-desc"></p>
@@ -328,7 +381,7 @@
         </td>
         <td><p>big.matrix prod</p></td>
       </tr><tr><td>
-          <p><code><a href="fastglm-tidy.html">tidy.fastglm()</a></code> <code><a href="fastglm-tidy.html">tidy.fastglmFit()</a></code> <code><a href="fastglm-tidy.html">glance.fastglm()</a></code> <code><a href="fastglm-tidy.html">glance.fastglmFit()</a></code> </p>
+          <p><code><a href="fastglm-tidy.html">tidy.fastglm()</a></code> <code><a href="fastglm-tidy.html">tidy.fastglmFit()</a></code> <code><a href="fastglm-tidy.html">glance.fastglm()</a></code> <code><a href="fastglm-tidy.html">glance.fastglmFit()</a></code> <code><a href="fastglm-tidy.html">tidy.fastglm_hurdle()</a></code> <code><a href="fastglm-tidy.html">tidy.fastglm_zi()</a></code> <code><a href="fastglm-tidy.html">tidy.fastglm_truncated()</a></code> <code><a href="fastglm-tidy.html">glance.fastglm_hurdle()</a></code> <code><a href="fastglm-tidy.html">glance.fastglm_zi()</a></code> <code><a href="fastglm-tidy.html">glance.fastglm_truncated()</a></code> <code><a href="fastglm-tidy.html">tidy.fastglm_vglm()</a></code> <code><a href="fastglm-tidy.html">glance.fastglm_vglm()</a></code> </p>
         </td>
         <td><p>Tidy summaries for fastglm models</p></td>
       </tr></tbody></table></div>

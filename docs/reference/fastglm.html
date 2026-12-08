@@ -18,7 +18,7 @@ bigLm default"><!-- mathjax --><script src="https://cdnjs.cloudflare.com/ajax/li
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">fastglm</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.3</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.5</span>
       </span>
     </div>
 
@@ -54,10 +54,18 @@ bigLm default"><!-- mathjax --><script src="https://cdnjs.cloudflare.com/ajax/li
     <li>
       <a href="../articles/ordinal-fastglm.html">Ordered outcomes and cumulative-link models with fastglm</a>
     </li>
+    <li>
+      <a href="../articles/multinom-fastglm.html">Multinomial logit models with fastglm</a>
+    </li>
     <li class="divider">
     <li class="dropdown-header">Large data</li>
     <li>
       <a href="../articles/large-data-fastglm.html">Large-data estimation and inference with fastglm</a>
+    </li>
+    <li class="divider">
+    <li class="dropdown-header">Other packages</li>
+    <li>
+      <a href="../articles/ecosystem-fastglm.html">Using fastglm with emmeans, broom, and tidymodels</a>
     </li>
     <li class="divider">
     <li class="dropdown-header">Performance and stability</li>
@@ -65,10 +73,7 @@ bigLm default"><!-- mathjax --><script src="https://cdnjs.cloudflare.com/ajax/li
       <a href="../articles/benchmarks-fastglm.html">Benchmark Study for 'fastglm'</a>
     </li>
     <li>
-      <a href="../articles/nb-convergence-fastglm.html">Negative Binomial Convergence: fastglm vs MASS</a>
-    </li>
-    <li>
-      <a href="../articles/nb-stability-fastglm.html">Negative Binomial Stability Benchmark: fastglm vs MASS</a>
+      <a href="../articles/stability-fastglm.html">Numerical stability of fastglm</a>
     </li>
   </ul></li>
 <li>
@@ -118,6 +123,9 @@ bigLm default"><!-- mathjax --><script src="https://cdnjs.cloudflare.com/ajax/li
 <span>  firth <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  inference <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"full"</span>, <span class="st">"diagonal"</span>, <span class="st">"none"</span><span class="op">)</span>,</span>
 <span>  retain.data <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  covariance <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"estimate"</span>, <span class="st">"previous"</span><span class="op">)</span>,</span>
+<span>  threads <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  trace <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -171,7 +179,12 @@ This should be a numeric vector of length equal to the number of cases</p></dd>
   `qr_full`, `svd`, or `auto`) or an integer scalar with value 0 for the column-pivoted QR decomposition, 1 for the unpivoted QR decomposition,
 2 for the LLT Cholesky, or 3 for the LDLT Cholesky. For a dense design whose
 Cholesky factorization is singular or ill-conditioned, methods 2 and 3 refit
-with the column-pivoted QR decomposition and warn; `auto` does so silently.</p></dd>
+with the column-pivoted QR decomposition and warn. `auto` uses the LLT
+Cholesky after dividing each column of a dense design by its largest
+absolute value, which improves the conditioning of \(X'WX\); coefficients
+and standard errors are returned on the original scale. If that
+factorization is singular or ill-conditioned, `auto` refits with the
+column-pivoted QR decomposition without a warning.</p></dd>
 
 
 <dt id="arg-tol">tol<a class="anchor" aria-label="anchor" href="#arg-tol"></a></dt>
@@ -198,6 +211,35 @@ The no-inference option skips the final covariance calculation.</p></dd>
 <dt id="arg-retain-data">retain.data<a class="anchor" aria-label="anchor" href="#arg-retain-data"></a></dt>
 <dd><p>retain the design and response for subsequent inference.</p></dd>
 
+
+<dt id="arg-covariance">covariance<a class="anchor" aria-label="anchor" href="#arg-covariance"></a></dt>
+<dd><p>where the information matrix behind the standard errors
+is evaluated. `"estimate"` (default) evaluates it at the reported
+coefficients, which takes one more pass over the data after convergence.
+`"previous"` uses the factorization from the final iteration, the
+convention of [stats::glm.fit()]; it saves that pass (roughly 10 percent
+of the fitting time for large data) and changes standard errors by a
+relative amount of order 1e-6 at the default tolerance. Coefficients agree
+to within the convergence tolerance. Bias-reduced fits (`firth = TRUE`)
+are not affected.</p></dd>
+
+
+<dt id="arg-threads">threads<a class="anchor" aria-label="anchor" href="#arg-threads"></a></dt>
+<dd><p>the number of threads for the compiled computations of this
+fit, or `NULL` (default) for the session setting of [fastglm_threads()].
+Results are identical for every number of threads. A dense fit with a QR
+or SVD method, including the default `method = 0` (pivoted QR), runs
+entirely on one thread; `method = 2` or `3` (or `"auto"`) threads a dense
+fit. See [fastglm_threads()] for what is threaded.</p></dd>
+
+
+<dt id="arg-trace">trace<a class="anchor" aria-label="anchor" href="#arg-trace"></a></dt>
+<dd><p>`TRUE` to print one line per iteration (the iteration,
+the passes over the data so far, the deviance, the step halvings of the
+iteration, and the elapsed seconds), `FALSE` for none, or `NULL`
+(default) for `getOption("fastglm.trace", FALSE)`. Lines are printed
+between iterations, so tracing off costs nothing.</p></dd>
+
 </dl></div>
     <div id="value">
     <h2>Value</h2>
@@ -223,7 +265,65 @@ The no-inference option skips the final covariance calculation.</p></dd>
 <dt>fitted.values</dt>
 <dd><p>the vector of fitted values</p></dd>
 
+<dt>iter</dt>
+<dd><p>the number of coefficient updates, counted as in [stats::glm.fit()]</p></dd>
+
+<dt>converged</dt>
+<dd><p>whether convergence was confirmed (see Convergence)</p></dd>
+
+<dt>convergence.reason</dt>
+<dd><p>`"converged"`, `"converged_boundary"`,
+  `"iteration_limit"`, or `"step_halving_failed"`</p></dd>
+
+<dt>threads</dt>
+<dd><p>the thread setting of the fit (fits with fewer than two
+  row blocks of observations run on one thread)</p></dd>
+
 </dl></div>
+    <div id="convergence-and-starting-values">
+    <h2>Convergence and starting values</h2>
+
+
+<p>Each iteration solves a weighted least squares problem (iteratively
+reweighted least squares). A step that gives invalid fitted values or
+increases the deviance is halved until the fit is valid and the deviance
+does not increase (Marschner, 2011). A fit is reported as converged when
+the relative change in deviance is below `tol` and the Fisher decrement,
+the deviance decrease predicted by one more full step, is also below `tol`
+relative to the deviance. The second condition distinguishes a converged
+fit from one whose steps were halved to nothing; in the latter case the fit
+is reported with `converged = FALSE` and
+`convergence.reason = "step_halving_failed"`.</p>
+<p>Some models have their optimum on the boundary of the family's valid
+region: a fitted mean of zero under an identity or square-root link for
+Poisson data, or a fitted probability of one under a log link for binomial
+data. There, the full update keeps pushing some rows outside the region,
+and halving the whole step stalls the fit above the optimum. For such
+families (those whose valid linear predictors are bounded, and families
+supplied as R functions), when the full update is invalid the row that
+leaves the region first is held halfway to its bound and the weighted least
+squares problem is solved again over the remaining directions, repeating
+until the update is valid. A row whose optimum is on the bound then
+approaches it over the iterations while the other coefficients keep
+converging. A fit that converges with rows held in this way is reported
+with `convergence.reason = "converged_boundary"` and a warning: the score
+is not zero at such an estimate, so Wald standard errors and tests do not
+have their usual justification. The reason records that rows were held; an
+update can also land on the boundary to rounding error without holding any
+row (for example, in a one-way layout with a group of zeros), in which case
+the reason is `"converged"` and the usual warnings about fitted values
+numerically 0 or 1 apply.</p>
+<p>Without `start`, the first update is the weighted least squares fit from
+the family's usual starting means, as in [stats::glm.fit()]. If that update
+gives invalid fitted values, it is halved toward the intercept-only fit
+(the weighted mean response), which is valid for every family when the
+design has an intercept column. This lets identity-link Poisson and Gamma
+models, for example, be fit without user-supplied starting values.
+Bias-reduced fits (`firth = TRUE`) use their own convergence criteria.</p>
+<p>Marschner, I. C. (2011). glm2: Fitting generalized linear models with
+convergence problems. *The R Journal*, 3(2), 12–15.
+<a href="https://doi.org/10.32614/RJ-2011-012" class="external-link">doi:10.32614/RJ-2011-012</a></p>
+    </div>
     <div id="see-also">
     <h2>See also</h2>
     <div class="dont-index"><p>[fastglm_fit()]</p></div>
@@ -237,32 +337,32 @@ The no-inference option skips the final covariance calculation.</p></dd>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/system.time.html" class="external-link">system.time</a></span><span class="op">(</span><span class="va">gl1</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/glm.html" class="external-link">glm.fit</a></span><span class="op">(</span><span class="va">x</span>, <span class="va">y</span>, family <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    user  system elapsed </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   0.300   0.005   0.305 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   0.206   0.005   0.212 </span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/system.time.html" class="external-link">system.time</a></span><span class="op">(</span><span class="va">gf1</span> <span class="op">&lt;-</span> <span class="fu">fastglm</span><span class="op">(</span><span class="va">x</span>, <span class="va">y</span>, family <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    user  system elapsed </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   0.089   0.002   0.091 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   0.078   0.002   0.080 </span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/system.time.html" class="external-link">system.time</a></span><span class="op">(</span><span class="va">gf2</span> <span class="op">&lt;-</span> <span class="fu">fastglm</span><span class="op">(</span><span class="va">x</span>, <span class="va">y</span>, family <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial</a></span><span class="op">(</span><span class="op">)</span>, method <span class="op">=</span> <span class="fl">1</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    user  system elapsed </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   0.182   0.008   0.189 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   0.067   0.002   0.069 </span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/system.time.html" class="external-link">system.time</a></span><span class="op">(</span><span class="va">gf3</span> <span class="op">&lt;-</span> <span class="fu">fastglm</span><span class="op">(</span><span class="va">x</span>, <span class="va">y</span>, family <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial</a></span><span class="op">(</span><span class="op">)</span>, method <span class="op">=</span> <span class="fl">2</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    user  system elapsed </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   0.021   0.001   0.022 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   0.019   0.000   0.020 </span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/system.time.html" class="external-link">system.time</a></span><span class="op">(</span><span class="va">gf4</span> <span class="op">&lt;-</span> <span class="fu">fastglm</span><span class="op">(</span><span class="va">x</span>, <span class="va">y</span>, family <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial</a></span><span class="op">(</span><span class="op">)</span>, method <span class="op">=</span> <span class="fl">3</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    user  system elapsed </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   0.020   0.000   0.021 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   0.019   0.000   0.019 </span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">abs</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef</a></span><span class="op">(</span><span class="va">gl1</span><span class="op">)</span> <span class="op">-</span> <span class="va">gf1</span><span class="op">$</span><span class="va">coef</span><span class="op">)</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1.165734e-15</span>
-<span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">abs</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef</a></span><span class="op">(</span><span class="va">gl1</span><span class="op">)</span> <span class="op">-</span> <span class="va">gf2</span><span class="op">$</span><span class="va">coef</span><span class="op">)</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1.498801e-15</span>
-<span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">abs</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef</a></span><span class="op">(</span><span class="va">gl1</span><span class="op">)</span> <span class="op">-</span> <span class="va">gf3</span><span class="op">$</span><span class="va">coef</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1.276756e-15</span>
+<span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">abs</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef</a></span><span class="op">(</span><span class="va">gl1</span><span class="op">)</span> <span class="op">-</span> <span class="va">gf2</span><span class="op">$</span><span class="va">coef</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1.221245e-15</span>
+<span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">abs</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef</a></span><span class="op">(</span><span class="va">gl1</span><span class="op">)</span> <span class="op">-</span> <span class="va">gf3</span><span class="op">$</span><span class="va">coef</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1.387779e-15</span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">abs</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef</a></span><span class="op">(</span><span class="va">gl1</span><span class="op">)</span> <span class="op">-</span> <span class="va">gf4</span><span class="op">$</span><span class="va">coef</span><span class="op">)</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1.110223e-15</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1.276756e-15</span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>

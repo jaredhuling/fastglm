@@ -32,7 +32,7 @@
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">fastglm</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.3</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.5</span>
       </span>
     </div>
 
@@ -72,6 +72,9 @@
     <li>
       <a href="../articles/ordinal-fastglm.html">Ordered outcomes and cumulative-link models with fastglm</a>
     </li>
+    <li>
+      <a href="../articles/multinom-fastglm.html">Multinomial logit models with fastglm</a>
+    </li>
     <li class="divider">
     </li>
 <li class="dropdown-header">Large data</li>
@@ -80,15 +83,18 @@
     </li>
     <li class="divider">
     </li>
+<li class="dropdown-header">Other packages</li>
+    <li>
+      <a href="../articles/ecosystem-fastglm.html">Using fastglm with emmeans, broom, and tidymodels</a>
+    </li>
+    <li class="divider">
+    </li>
 <li class="dropdown-header">Performance and stability</li>
     <li>
       <a href="../articles/benchmarks-fastglm.html">Benchmark Study for 'fastglm'</a>
     </li>
     <li>
-      <a href="../articles/nb-convergence-fastglm.html">Negative Binomial Convergence: fastglm vs MASS</a>
-    </li>
-    <li>
-      <a href="../articles/nb-stability-fastglm.html">Negative Binomial Stability Benchmark: fastglm vs MASS</a>
+      <a href="../articles/stability-fastglm.html">Numerical stability of fastglm</a>
     </li>
   </ul>
 </li>
@@ -140,7 +146,7 @@ summaries, and fitting from repeatable blocks of data.</p>
 <h2 id="ordinal-scope">Ordinal functionality at a glance<a class="anchor" aria-label="anchor" href="#ordinal-scope"></a>
 </h2>
 <div class="section level3">
-<h3 id="models-and-estimation">Models and estimation<a class="anchor" aria-label="anchor" href="#models-and-estimation"></a>
+<h3 id="supported-models-and-estimation-methods">Supported models and estimation methods<a class="anchor" aria-label="anchor" href="#supported-models-and-estimation-methods"></a>
 </h3>
 <p>All three cumulative links, logit, probit, and complementary log-log,
 support maximum likelihood (ML) and <strong>mean bias reduction through
@@ -366,7 +372,7 @@ Each row represents a combination of these variables, and
 <span><span class="co">#&gt; Proportional-odds regression</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Call:</span></span>
-<span><span class="co">#&gt; fastglm::fastglm_ordinal(x = Sat ~ Infl + Type + Cont, data = housing, </span></span>
+<span><span class="co">#&gt; fastglm_ordinal(x = Sat ~ Infl + Type + Cont, data = housing, </span></span>
 <span><span class="co">#&gt;     weights = Freq, firth = TRUE, tol = 1e-10)</span></span>
 <span><span class="co">#&gt; Estimation: mean bias reduction</span></span>
 <span><span class="co">#&gt; </span></span>
@@ -421,6 +427,7 @@ penalized-profile calculations are not applied to this model.</p>
 <span><span class="co">#&gt; Numerical diagnostics</span></span>
 <span><span class="co">#&gt; Convergence: converged (9 iterations)</span></span>
 <span><span class="co">#&gt; Estimable coefficients (rank): 8</span></span>
+<span><span class="co">#&gt; Threads: 7</span></span>
 <span><span class="co">#&gt; Boundary flag: no</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt;                                             Check     Value</span></span>
@@ -591,7 +598,7 @@ estimate the additional effects.</p>
 <span><span class="co">#&gt; Partial proportional-odds regression</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Call:</span></span>
-<span><span class="co">#&gt; fastglm::fastglm_ordinal(x = Sat ~ Infl + Type + Cont, data = housing, </span></span>
+<span><span class="co">#&gt; fastglm_ordinal(x = Sat ~ Infl + Type + Cont, data = housing, </span></span>
 <span><span class="co">#&gt;     weights = Freq, tol = 1e-10, nonparallel = ~Cont)</span></span>
 <span><span class="co">#&gt; Estimation: maximum likelihood</span></span>
 <span><span class="co">#&gt; </span></span>
@@ -764,8 +771,8 @@ threshold-specific temperature effects.</p>
 <span><span class="co">#&gt; Partial proportional-odds regression</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Call:</span></span>
-<span><span class="co">#&gt; fastglm::fastglm_ordinal(x = rating ~ contact + temperature, </span></span>
-<span><span class="co">#&gt;     data = wine, firth = TRUE, tol = 1e-09, nonparallel = ~temperature)</span></span>
+<span><span class="co">#&gt; fastglm_ordinal(x = rating ~ contact + temperature, data = wine, </span></span>
+<span><span class="co">#&gt;     firth = TRUE, tol = 1e-09, nonparallel = ~temperature)</span></span>
 <span><span class="co">#&gt; Estimation: mean bias reduction</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Common slopes:</span></span>
@@ -795,6 +802,7 @@ threshold-specific temperature effects.</p>
 <span><span class="co">#&gt; Numerical diagnostics</span></span>
 <span><span class="co">#&gt; Convergence: converged (10 iterations)</span></span>
 <span><span class="co">#&gt; Estimable coefficients (rank): 9</span></span>
+<span><span class="co">#&gt; Threads: 7</span></span>
 <span><span class="co">#&gt; Boundary flag: no</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt;                                             Check     Value</span></span>
@@ -1264,10 +1272,8 @@ variation in these individual contributions, as described by <a href="https://ww
 distributional misspecification, provided observations are independent
 and the fitted parameter has a regular, identifiable population target.
 Robust standard errors do not correct an incorrect mean or probability
-model. Robust covariance is the safer choice when the link is in doubt:
-in simulations with a misspecified link, model-based threshold intervals
-covered between 92% and 97.5% of the time at a nominal 95%, while robust
-intervals stayed close to 95%.</p>
+model. Robust covariance is the safer choice when the link is in
+doubt.</p>
 <div class="sourceCode" id="cb21"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">V_robust</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm_vcov.html">fastglm_vcov</a></span><span class="op">(</span><span class="va">fit_br</span>,type<span class="op">=</span><span class="st">"HC0"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/cbind.html" class="external-link">cbind</a></span><span class="op">(</span>model_based<span class="op">=</span><span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">sqrt</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/diag.html" class="external-link">diag</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/vcov.html" class="external-link">vcov</a></span><span class="op">(</span><span class="va">fit_br</span><span class="op">)</span><span class="op">)</span><span class="op">)</span>,</span>
@@ -1308,8 +1314,8 @@ needed for the usual approximation; repeated observations within a few
 clusters do not substitute for additional clusters. Cluster covariance
 is available through
 <code>fastglm_vcov(fit, type="HC0", cluster=cluster_id)</code>. The
-current robust interface requires positive observed frequency in every
-declared category.</p>
+robust interface requires positive observed frequency in every declared
+category.</p>
 <p>Robust covariance also applies to partial fits, including streamed
 fits. The calculation includes the thresholds, common slopes, and all
 threshold-specific slopes together, so probability summaries and tests
@@ -1336,12 +1342,12 @@ retain their cross-covariances.</p>
 <span><span class="co">#&gt; 1      Low 0.3373250 0.01103870 0.3156896 0.3589605</span></span>
 <span><span class="co">#&gt; 2   Medium 0.2646364 0.01071245 0.2436404 0.2856324</span></span>
 <span><span class="co">#&gt; 3     High 0.3980385 0.01139588 0.3757030 0.4203740</span></span></code></pre></div>
-<p>Refitting bootstraps currently require common-slope ordinal fits. A
-refitting bootstrap describes variation by constructing new response
-datasets and fitting the model again. In the following parametric
-bootstrap, predictors and offsets remain fixed, while satisfaction
-counts are sampled from the fitted category probabilities. The statistic
-records the common slopes after each refit.</p>
+<p>Refitting bootstraps require common-slope ordinal fits. A refitting
+bootstrap describes variation by constructing new response datasets and
+fitting the model again. In the following parametric bootstrap,
+predictors and offsets remain fixed, while satisfaction counts are
+sampled from the fitted category probabilities. The statistic records
+the common slopes after each refit.</p>
 <div class="sourceCode" id="cb23"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">boot_location</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm_bootstrap.html">fastglm_bootstrap</a></span><span class="op">(</span></span>
 <span>    <span class="va">fit_br</span>,R<span class="op">=</span><span class="fl">199</span>,type<span class="op">=</span><span class="st">"parametric"</span>,seed<span class="op">=</span><span class="fl">61103</span>,</span>
@@ -1440,17 +1446,16 @@ remain on the logit scale.</p>
 <span>    <span class="fu">broom</span><span class="fu">::</span><span class="fu"><a href="https://generics.r-lib.org/reference/glance.html" class="external-link">glance</a></span><span class="op">(</span><span class="va">fit_br</span><span class="op">)</span></span>
 <span>    <span class="fu">broom</span><span class="fu">::</span><span class="fu"><a href="https://generics.r-lib.org/reference/augment.html" class="external-link">augment</a></span><span class="op">(</span><span class="va">fit_br</span>,newdata<span class="op">=</span><span class="va">profiles</span>,se_fit<span class="op">=</span><span class="cn">TRUE</span><span class="op">)</span></span>
 <span><span class="op">}</span></span>
-<span><span class="co">#&gt;      Infl      Type Cont .fitted.Low .fitted.Medium .fitted.High .class</span></span>
-<span><span class="co">#&gt; 1     Low     Tower  Low   0.3788815      0.2867107    0.3344078    Low</span></span>
-<span><span class="co">#&gt; 4  Medium     Tower  Low   0.2575545      0.2733800    0.4690656   High</span></span>
-<span><span class="co">#&gt; 7    High     Tower  Low   0.1445395      0.2108406    0.6446199   High</span></span>
-<span><span class="co">#&gt; 10    Low Apartment  Low   0.5189481      0.2598099    0.2212420    Low</span></span>
-<span><span class="co">#&gt;    .se.fit.Low .se.fit.Medium .se.fit.High</span></span>
-<span><span class="co">#&gt; 1   0.02930516     0.01171912   0.02786562</span></span>
-<span><span class="co">#&gt; 4   0.02326513     0.01273978   0.02956705</span></span>
-<span><span class="co">#&gt; 7   0.01764028     0.01605866   0.03127093</span></span>
-<span><span class="co">#&gt; 10  0.02783526     0.01312037   0.01996866</span></span></code></pre></div>
-<p>The <code>.fitted</code> matrix column from <code>augment()</code>
+<span><span class="co">#&gt; <span style="color: #949494;"># A tibble: 4 × 9</span></span></span>
+<span><span class="co">#&gt;   Infl   Type      Cont  .fitted[,"Low"] .class .se.fit[,"Low"] .prob_Low</span></span>
+<span><span class="co">#&gt;   <span style="color: #949494; font-style: italic;">&lt;fct&gt;</span>  <span style="color: #949494; font-style: italic;">&lt;fct&gt;</span>     <span style="color: #949494; font-style: italic;">&lt;fct&gt;</span>        <span style="color: #949494; font-style: italic;">&lt;I&lt;dbl&gt;&gt;</span> <span style="color: #949494; font-style: italic;">&lt;ord&gt;</span>         <span style="color: #949494; font-style: italic;">&lt;I&lt;dbl&gt;&gt;</span>     <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span></span></span>
+<span><span class="co">#&gt; <span style="color: #BCBCBC;">1</span> Low    Tower     Low             0.379 Low             0.029<span style="text-decoration: underline;">3</span>     0.379</span></span>
+<span><span class="co">#&gt; <span style="color: #BCBCBC;">2</span> Medium Tower     Low             0.258 High            0.023<span style="text-decoration: underline;">3</span>     0.258</span></span>
+<span><span class="co">#&gt; <span style="color: #BCBCBC;">3</span> High   Tower     Low             0.145 High            0.017<span style="text-decoration: underline;">6</span>     0.145</span></span>
+<span><span class="co">#&gt; <span style="color: #BCBCBC;">4</span> Low    Apartment Low             0.519 Low             0.027<span style="text-decoration: underline;">8</span>     0.519</span></span>
+<span><span class="co">#&gt; <span style="color: #949494;"># ℹ 4 more variables: .fitted[2:3] &lt;I&lt;dbl&gt;&gt;, .se.fit[2:3] &lt;I&lt;dbl&gt;&gt;,</span></span></span>
+<span><span class="co">#&gt; <span style="color: #949494;">#   .prob_Medium &lt;dbl&gt;, .prob_High &lt;dbl&gt;</span></span></span></code></pre></div>
+<p>The <code>.fitted</code> matrix column from <code><a href="https://generics.r-lib.org/reference/augment.html" class="external-link">augment()</a></code>
 contains one probability per category, and <code>.class</code> gives the
 category with the largest fitted probability. Training-data augmentation
 also includes probability-scale residuals. Supplied covariance matrices
@@ -1831,9 +1836,9 @@ using the restored preparation.</p>
 <p><code><a href="https://rdrr.io/r/base/readRDS.html" class="external-link">saveRDS()</a></code> and <code><a href="https://rdrr.io/r/base/readRDS.html" class="external-link">readRDS()</a></code> provide the
 corresponding file-based operation. Formula expressions that refer to
 external functions or objects still require those dependencies when
-constructing a new prediction design. Batch fitting currently processes
-a list of responses sequentially and retains the full fitted models. An
-individual response can be refitted with
+constructing a new prediction design. Batch fitting processes a list of
+responses sequentially and retains the full fitted models. An individual
+response can be refitted with
 <code>fastglm_ordinal(prepared, response, ...)</code>; changing the
 formula requires preparing the revised design again. Preparation retains
 a dense design and, when standardization is used, its standardized
@@ -1853,7 +1858,7 @@ slopes.</p>
 <span><span class="co">#&gt; Partial proportional-odds regression</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Call:</span></span>
-<span><span class="co">#&gt; fastglm::fastglm_ordinal(x = design, y = y[[j]], weights = take(weights, </span></span>
+<span><span class="co">#&gt; fastglm_ordinal(x = design, y = y[[j]], weights = take(weights, </span></span>
 <span><span class="co">#&gt;     j), offset = take(offset, j), levels = if (is.list(levels)) levels[[j]] else levels, </span></span>
 <span><span class="co">#&gt;     firth = firth, tol = tol, maxit = maxit, block.size = block.size, </span></span>
 <span><span class="co">#&gt;     control = control, link = link, nonparallel = nonparallel)</span></span>
@@ -1909,6 +1914,7 @@ entire table in memory.</p>
 <span><span class="co">#&gt; Numerical diagnostics</span></span>
 <span><span class="co">#&gt; Convergence: converged (7 iterations)</span></span>
 <span><span class="co">#&gt; Estimable coefficients (rank): 8</span></span>
+<span><span class="co">#&gt; Threads: 7</span></span>
 <span><span class="co">#&gt; Boundary flag: no</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt;                                             Check     Value</span></span>
@@ -1928,7 +1934,7 @@ which effects are common or threshold-specific.</p>
 <span><span class="co">#&gt; Partial proportional-odds regression</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Call:</span></span>
-<span><span class="co">#&gt; fastglm::fastglm_ordinal_streaming(source = housing_source, firth = TRUE, </span></span>
+<span><span class="co">#&gt; fastglm_ordinal_streaming(source = housing_source, firth = TRUE, </span></span>
 <span><span class="co">#&gt;     tol = 1e-10, nonparallel = ~Cont)</span></span>
 <span><span class="co">#&gt; Estimation: mean bias reduction</span></span>
 <span><span class="co">#&gt; </span></span>
@@ -2081,27 +2087,23 @@ threshold. The dense input design is still retained in memory.
 Increasing the number of predictors or categories also increases the
 size of the parameter information matrix.</p>
 <p>For logistic ordinal models, each fitting evaluation reuses
-calculations involving the differences between adjacent thresholds.
-Algebraic identities also reduce repeated exponential and logarithm
-calculations for category probabilities and their derivatives. These
-changes preserve the likelihood and bias-adjustment equations. The
-additional storage depends on the number of categories; it does not add
-an array of probabilities for every observation. The benefit depends on
-the predictor dimension, number of categories, and number of fitting
-evaluations.</p>
-<p>The current interface supports cumulative logit, probit, and
-complementary log-log links, freely estimated thresholds, offsets, and
-frequency data. Dense models permit common slopes or selected
-threshold-specific slopes. An ordered factor records individual
-outcomes; a count matrix records the category frequencies within each
-predictor row. Its columns must follow the declared category order.
+calculations involving the differences between adjacent thresholds, and
+algebraic identities avoid most exponential and logarithm calculations
+for category probabilities and their derivatives. The additional storage
+grows with the number of categories, not with the number of
+observations.</p>
+<p>The interface supports cumulative logit, probit, and complementary
+log-log links, freely estimated thresholds, offsets, and frequency data.
+Dense models permit common slopes or selected threshold-specific slopes.
+An ordered factor records individual outcomes; a count matrix records
+the category frequencies within each predictor row. Its columns must
+follow the declared category order.
 <code><a href="../reference/fastglm_ordinal_streaming.html">fastglm_ordinal_streaming()</a></code> fits the same common-slope or
 partial models by repeatedly reading blocks of observations, including
 the complete-data information calculation required for mean bias
 reduction. The large-data vignette demonstrates this interface and
 explains which summaries can be calculated without retaining the
-observations. Sparse ordinal matrices require an additional
-implementation.</p>
+observations. Sparse ordinal matrices are not supported.</p>
 <p>A partial model can approach a probability boundary when the data
 provide little information about some threshold-specific effects. Mean
 bias reduction does not keep every cumulative-predictor gap bounded away
@@ -2140,6 +2142,7 @@ corresponding observed frequencies:</p>
 <span><span class="co">#&gt; Numerical diagnostics</span></span>
 <span><span class="co">#&gt; Convergence: converged (10 iterations)</span></span>
 <span><span class="co">#&gt; Estimable coefficients (rank): 9</span></span>
+<span><span class="co">#&gt; Threads: 7</span></span>
 <span><span class="co">#&gt; Boundary flag: no</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt;                                             Check     Value</span></span>
@@ -2254,7 +2257,7 @@ category.</p>
 <span><span class="co">#&gt; [1,] 0.04545455 0.7272727 0.2272727</span></span></code></pre></div>
 <p>Bias reduction retains finite thresholds in this example. Maximum
 likelihood would require an infinite threshold for the empty endpoint,
-which the current implementation does not estimate.</p>
+which is not estimated.</p>
 <p>The same endpoint can be empty in a parametric bootstrap refit. This
 does not remove a threshold from the mean-bias-reduced model. The
 bootstrap can report uncertainty when the interior category remains

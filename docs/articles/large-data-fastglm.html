@@ -32,7 +32,7 @@
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">fastglm</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.3</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.5</span>
       </span>
     </div>
 
@@ -72,6 +72,9 @@
     <li>
       <a href="../articles/ordinal-fastglm.html">Ordered outcomes and cumulative-link models with fastglm</a>
     </li>
+    <li>
+      <a href="../articles/multinom-fastglm.html">Multinomial logit models with fastglm</a>
+    </li>
     <li class="divider">
     </li>
 <li class="dropdown-header">Large data</li>
@@ -80,15 +83,18 @@
     </li>
     <li class="divider">
     </li>
+<li class="dropdown-header">Other packages</li>
+    <li>
+      <a href="../articles/ecosystem-fastglm.html">Using fastglm with emmeans, broom, and tidymodels</a>
+    </li>
+    <li class="divider">
+    </li>
 <li class="dropdown-header">Performance and stability</li>
     <li>
       <a href="../articles/benchmarks-fastglm.html">Benchmark Study for 'fastglm'</a>
     </li>
     <li>
-      <a href="../articles/nb-convergence-fastglm.html">Negative Binomial Convergence: fastglm vs MASS</a>
-    </li>
-    <li>
-      <a href="../articles/nb-stability-fastglm.html">Negative Binomial Stability Benchmark: fastglm vs MASS</a>
+      <a href="../articles/stability-fastglm.html">Numerical stability of fastglm</a>
     </li>
   </ul>
 </li>
@@ -182,10 +188,10 @@ block-reading approach in the next section provides an alternative.</p>
 <code class="sourceCode R"><span><span class="va">Xb</span> <span class="op">&lt;-</span> <span class="fu">bigmemory</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/bigmemory/man/big.matrix.html" class="external-link">as.big.matrix</a></span><span class="op">(</span><span class="va">X</span><span class="op">)</span></span>
 <span><span class="va">mapped_fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm.html">fastglm</a></span><span class="op">(</span><span class="va">Xb</span>,<span class="va">raw</span><span class="op">$</span><span class="va">y</span>,<span class="fu"><a href="https://rdrr.io/r/stats/family.html" class="external-link">poisson</a></span><span class="op">(</span><span class="op">)</span>,method<span class="op">=</span><span class="st">"llt"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">abs</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef</a></span><span class="op">(</span><span class="va">mapped_fit</span><span class="op">)</span><span class="op">-</span><span class="fu"><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef</a></span><span class="op">(</span><span class="va">dense_fit</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="co">#&gt; [1] 2.63678e-16</span></span></code></pre></div>
+<span><span class="co">#&gt; [1] 0</span></span></code></pre></div>
 </div>
 <div class="section level2">
-<h2 id="preserving-a-model-across-chunks">Preserving a model across chunks<a class="anchor" aria-label="anchor" href="#preserving-a-model-across-chunks"></a>
+<h2 id="data-sources-and-a-common-design-across-blocks">Data sources and a common design across blocks<a class="anchor" aria-label="anchor" href="#data-sources-and-a-common-design-across-blocks"></a>
 </h2>
 <p>When even the observation-level working vectors are too large to
 retain, the data can be read in smaller blocks, called chunks. Fitting
@@ -213,10 +219,10 @@ establishes all intended levels and transformations.</p>
 <span>                         formula<span class="op">=</span><span class="va">y</span><span class="op">~</span><span class="va">x</span><span class="op">+</span><span class="va">g</span>, prototype<span class="op">=</span><span class="va">raw</span><span class="op">)</span></span>
 <span><span class="va">stream_fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm_streaming.html">fastglm_streaming</a></span><span class="op">(</span><span class="va">source</span>, family<span class="op">=</span><span class="fu"><a href="https://rdrr.io/r/stats/family.html" class="external-link">poisson</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">abs</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef</a></span><span class="op">(</span><span class="va">stream_fit</span><span class="op">)</span><span class="op">-</span><span class="fu"><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef</a></span><span class="op">(</span><span class="va">dense_fit</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="co">#&gt; [1] 5.551115e-16</span></span>
+<span><span class="co">#&gt; [1] 7.494005e-16</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>passes<span class="op">=</span><span class="va">stream_fit</span><span class="op">$</span><span class="va">passes</span>, chunks<span class="op">=</span><span class="va">stream_fit</span><span class="op">$</span><span class="va">chunk.reads</span><span class="op">)</span></span>
 <span><span class="co">#&gt; passes chunks </span></span>
-<span><span class="co">#&gt;      9     36</span></span>
+<span><span class="co">#&gt;      6     24</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary</a></span><span class="op">(</span><span class="va">stream_fit</span><span class="op">)</span></span>
 <span><span class="co">#&gt; Streaming generalized linear model</span></span>
 <span><span class="co">#&gt; </span></span>
@@ -261,7 +267,129 @@ assess this cost when reading the data is slower than the regression
 calculations.</p>
 </div>
 <div class="section level2">
-<h2 id="a-more-stable-solve-for-related-predictors">A more stable solve for related predictors<a class="anchor" aria-label="anchor" href="#a-more-stable-solve-for-related-predictors"></a>
+<h2 id="threads-and-progress">Threads and progress<a class="anchor" aria-label="anchor" href="#threads-and-progress"></a>
+</h2>
+<p>Each pass forms sums over blocks of rows, such as
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>X</mi><mi>⊤</mi></msup><mi>W</mi><mi>X</mi><mo>=</mo><msub><mo>∑</mo><mi>b</mi></msub><msubsup><mi>X</mi><mi>b</mi><mi>⊤</mi></msubsup><msub><mi>W</mi><mi>b</mi></msub><msub><mi>X</mi><mi>b</mi></msub></mrow><annotation encoding="application/x-tex">X^\top W X=\sum_b X_b^\top W_b X_b</annotation></semantics></math>
+and
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>X</mi><mi>⊤</mi></msup><mi>W</mi><mi>z</mi><mo>=</mo><msub><mo>∑</mo><mi>b</mi></msub><msubsup><mi>X</mi><mi>b</mi><mi>⊤</mi></msubsup><msub><mi>W</mi><mi>b</mi></msub><msub><mi>z</mi><mi>b</mi></msub></mrow><annotation encoding="application/x-tex">X^\top W z=\sum_b X_b^\top W_b z_b</annotation></semantics></math>.
+With OpenMP, <code><a href="../reference/fastglm_threads.html">fastglm_threads()</a></code> sets the number of threads
+that compute the block terms. The block sizes are set by the dimensions
+of the problem and by block-size settings such as
+<code>block.size</code> or the blocks of a source, never by the number
+of threads, and the block terms are added in a fixed order. A fit
+therefore returns identical results for every number of threads, while a
+change of block size can change results at the level of rounding error.
+A fit uses the session setting unless <code>threads</code> is given
+(<code>control=list(threads=)</code> for multinomial and ordinal
+models), and records the number it used. Data that form a single block
+are processed on one thread, so the comparison below uses 40,000 rows,
+which form three blocks of the default size.</p>
+<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="../reference/fastglm_threads.html">fastglm_threads</a></span><span class="op">(</span><span class="op">)</span><span class="op">$</span><span class="va">threads</span></span>
+<span><span class="co">#&gt; [1] 7</span></span>
+<span><span class="va">n_big</span> <span class="op">&lt;-</span> <span class="fl">40000L</span></span>
+<span><span class="va">X_big</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/cbind.html" class="external-link">cbind</a></span><span class="op">(</span><span class="fl">1</span>,<span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="va">n_big</span><span class="op">*</span><span class="fl">4</span><span class="op">)</span>,<span class="va">n_big</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">y_big</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/Poisson.html" class="external-link">rpois</a></span><span class="op">(</span><span class="va">n_big</span>,<span class="fu"><a href="https://rdrr.io/r/base/Log.html" class="external-link">exp</a></span><span class="op">(</span><span class="fl">.2</span><span class="op">+</span><span class="fl">.3</span><span class="op">*</span><span class="va">X_big</span><span class="op">[</span>,<span class="fl">2</span><span class="op">]</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">fit_1</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm.html">fastglm</a></span><span class="op">(</span><span class="va">X_big</span>,<span class="va">y_big</span>,<span class="fu"><a href="https://rdrr.io/r/stats/family.html" class="external-link">poisson</a></span><span class="op">(</span><span class="op">)</span>,method<span class="op">=</span><span class="st">"llt"</span>,threads<span class="op">=</span><span class="fl">1</span><span class="op">)</span></span>
+<span><span class="va">fit_2</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm.html">fastglm</a></span><span class="op">(</span><span class="va">X_big</span>,<span class="va">y_big</span>,<span class="fu"><a href="https://rdrr.io/r/stats/family.html" class="external-link">poisson</a></span><span class="op">(</span><span class="op">)</span>,method<span class="op">=</span><span class="st">"llt"</span>,threads<span class="op">=</span><span class="fl">2</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="va">fit_1</span><span class="op">$</span><span class="va">threads</span>,<span class="va">fit_2</span><span class="op">$</span><span class="va">threads</span><span class="op">)</span></span>
+<span><span class="co">#&gt; [1] 1 2</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/identical.html" class="external-link">identical</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef</a></span><span class="op">(</span><span class="va">fit_1</span><span class="op">)</span>,<span class="fu"><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef</a></span><span class="op">(</span><span class="va">fit_2</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="co">#&gt; [1] TRUE</span></span></code></pre></div>
+<p>Dense fits with a QR or SVD method, including the default
+<code>method=0</code> of <code><a href="../reference/fastglm.html">fastglm()</a></code>, run entirely on one
+thread, so a dense fit is threaded only with <code>method="llt"</code>,
+<code>"ldlt"</code>, or <code>"auto"</code>. The evaluation of probit
+links and of families written in R, and the reading of each source
+block, also run on one thread, but the cross products of such fits are
+still threaded. <code><a href="../reference/fastglm_threads.html">?fastglm_threads</a></code> lists the threaded
+computations and the default number of threads.</p>
+<p>With <code>trace=TRUE</code>, a fit prints one line per iteration:
+the iteration number, the passes over the data so far, the deviance or
+log likelihood, the number of step halvings, and the elapsed time.
+Streamed fits trace by default in an interactive session; otherwise,
+including when a document is knitted, the trace is off unless
+requested.</p>
+<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">stream_traced</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm_streaming.html">fastglm_streaming</a></span><span class="op">(</span><span class="va">source</span>,family<span class="op">=</span><span class="fu"><a href="https://rdrr.io/r/stats/family.html" class="external-link">poisson</a></span><span class="op">(</span><span class="op">)</span>,trace<span class="op">=</span><span class="cn">TRUE</span><span class="op">)</span></span>
+<span><span class="co">#&gt; iter   1  passes    2  deviance 1651.488041  halvings 0  0.0s</span></span>
+<span><span class="co">#&gt; iter   2  passes    3  deviance 1411.037936  halvings 0  0.0s</span></span>
+<span><span class="co">#&gt; iter   3  passes    4  deviance 1403.570767  halvings 0  0.0s</span></span>
+<span><span class="co">#&gt; iter   4  passes    5  deviance 1403.557101  halvings 0  0.0s</span></span>
+<span><span class="co">#&gt; iter   5  passes    6  deviance 1403.557101  halvings 0  0.0s</span></span></code></pre></div>
+<p>A fit can be interrupted between groups of row blocks, and the thread
+setting is restored afterward.</p>
+</div>
+<div class="section level2">
+<h2 id="comparing-streamed-models">Comparing streamed models<a class="anchor" aria-label="anchor" href="#comparing-streamed-models"></a>
+</h2>
+<p><code>anova(m0, m1)</code> for two streamed fits reads no data. It
+uses the log likelihoods saved during fitting and checks that the fits
+describe the same observations through a fingerprint of the response
+recorded at fit time: the number of observations, the sum of the
+weights, and the weighted sums of the response and of its square. Here
+the smaller model is fitted from a second source with the same reader
+and prototype.</p>
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">source_x</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm_source.html">fastglm_source</a></span><span class="op">(</span><span class="va">get_data</span>, n_chunks<span class="op">=</span><span class="fl">4L</span>,</span>
+<span>                           formula<span class="op">=</span><span class="va">y</span><span class="op">~</span><span class="va">x</span>, prototype<span class="op">=</span><span class="va">raw</span><span class="op">)</span></span>
+<span><span class="va">stream_x</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm_streaming.html">fastglm_streaming</a></span><span class="op">(</span><span class="va">source_x</span>, family<span class="op">=</span><span class="fu"><a href="https://rdrr.io/r/stats/family.html" class="external-link">poisson</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/stats/anova.html" class="external-link">anova</a></span><span class="op">(</span><span class="va">stream_x</span>, <span class="va">stream_fit</span><span class="op">)</span></span>
+<span><span class="co">#&gt; Analysis of Deviance Table</span></span>
+<span><span class="co">#&gt; </span></span>
+<span><span class="co">#&gt; Model 1: y ~ x</span></span>
+<span><span class="co">#&gt; Model 2: y ~ x + g</span></span>
+<span><span class="co">#&gt;   Resid. Df Resid. Dev Df Deviance Pr(&gt;Chi)</span></span>
+<span><span class="co">#&gt; 1      1198     1405.2                     </span></span>
+<span><span class="co">#&gt; 2      1195     1403.6  3    1.684   0.6405</span></span></code></pre></div>
+<p><code><a href="https://rdrr.io/r/stats/add1.html" class="external-link">drop1()</a></code> and the sequential <code><a href="https://rdrr.io/r/stats/anova.html" class="external-link">anova()</a></code> of one
+model refit the model without each term. For a streamed fit each refit
+is a streamed fit, which makes several passes over the source (one or
+more per iteration). Before the first refit, one line states what will
+be read. Generalized linear and negative binomial models are refitted by
+removing design columns from the blocks, so a source made with
+<code>cache</code> serves these refits from its cache. The other models
+are refitted with a reduced formula, which rebuilds each block from the
+raw data and so cannot use that cache; for a source made with
+<code>cache</code>, <code><a href="https://rdrr.io/r/stats/add1.html" class="external-link">drop1()</a></code> and <code><a href="https://rdrr.io/r/stats/anova.html" class="external-link">anova()</a></code> read
+the source once at the start of the call into a block cache of the raw
+data in <code><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempdir()</a></code>, every refit reads that cache, and it is
+removed when the call ends. The refits use the threads of the original
+fit and are traced only with <code>trace=TRUE</code>. No refit holds
+more than one block of the source in memory.</p>
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/stats/add1.html" class="external-link">drop1</a></span><span class="op">(</span><span class="va">stream_fit</span>, test<span class="op">=</span><span class="st">"LRT"</span><span class="op">)</span></span>
+<span><span class="co">#&gt; drop1: 2 refits, each a streamed fit making several passes over the source</span></span>
+<span><span class="co">#&gt; Single term deletions</span></span>
+<span><span class="co">#&gt; </span></span>
+<span><span class="co">#&gt; Model:</span></span>
+<span><span class="co">#&gt; y ~ x + g</span></span>
+<span><span class="co">#&gt;        Df Deviance    AIC     LRT Pr(&gt;Chi)    </span></span>
+<span><span class="co">#&gt; &lt;none&gt;      1403.6 3410.0                     </span></span>
+<span><span class="co">#&gt; x       1   1542.7 3547.1 139.156   &lt;2e-16 ***</span></span>
+<span><span class="co">#&gt; g       3   1405.2 3405.6   1.684   0.6405    </span></span>
+<span><span class="co">#&gt; ---</span></span>
+<span><span class="co">#&gt; Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</span></span></code></pre></div>
+<p>A stream that cannot be rewound needs <code>cache</code>, since a fit
+reads its blocks several times. Generalized linear and negative binomial
+fits of such a source can still be compared by refits, which read the
+cache; refits by formula of the other models read the source again, so
+for those models the source should be declared with
+<code>reusable=FALSE</code>. A source declared with
+<code>reusable=FALSE</code> serves only the fit it is passed to, and
+every comparison that would refit the model stops before the first
+refit:</p>
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">one_shot</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm_source.html">fastglm_source</a></span><span class="op">(</span><span class="va">get_data</span>, n_chunks<span class="op">=</span><span class="fl">4L</span>, formula<span class="op">=</span><span class="va">y</span><span class="op">~</span><span class="va">x</span><span class="op">+</span><span class="va">g</span>,</span>
+<span>                           prototype<span class="op">=</span><span class="va">raw</span>, reusable<span class="op">=</span><span class="cn">FALSE</span><span class="op">)</span></span>
+<span><span class="va">one_shot_fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm_streaming.html">fastglm_streaming</a></span><span class="op">(</span><span class="va">one_shot</span>, family<span class="op">=</span><span class="fu"><a href="https://rdrr.io/r/stats/family.html" class="external-link">poisson</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/stats/add1.html" class="external-link">drop1</a></span><span class="op">(</span><span class="va">one_shot_fit</span>, test<span class="op">=</span><span class="st">"LRT"</span><span class="op">)</span></span>
+<span><span class="co">#&gt; <span style="color: #BBBB00; font-weight: bold;">Error</span><span style="font-weight: bold;">:</span></span></span>
+<span><span class="co">#&gt; <span style="color: #BBBB00;">!</span> drop1() refits the model by reading its source again, but the source was declared one-shot (fastglm_source(reusable = FALSE)); no refit was run</span></span></code></pre></div>
+</div>
+<div class="section level2">
+<h2 id="qr-updates-for-nearly-collinear-predictors">QR updates for nearly collinear predictors<a class="anchor" aria-label="anchor" href="#qr-updates-for-nearly-collinear-predictors"></a>
 </h2>
 <p>Streaming fits use the <code>"llt"</code> Cholesky method by default.
 At each coefficient update, this method combines weighted products of
@@ -282,10 +410,10 @@ configurations, at the cost of additional arithmetic within each pass.
 The blockwise approach follows the bounded-memory GLM calculations
 described by <a href="https://arxiv.org/abs/2307.07342" class="external-link">Zietkiewicz and
 Kosmidis (2024)</a>.</p>
-<div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">qr_stream</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm_streaming.html">fastglm_streaming</a></span><span class="op">(</span><span class="va">source</span>,family<span class="op">=</span><span class="fu"><a href="https://rdrr.io/r/stats/family.html" class="external-link">poisson</a></span><span class="op">(</span><span class="op">)</span>,method<span class="op">=</span><span class="st">"qr"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">abs</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef</a></span><span class="op">(</span><span class="va">qr_stream</span><span class="op">)</span><span class="op">-</span><span class="fu"><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef</a></span><span class="op">(</span><span class="va">stream_fit</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="co">#&gt; [1] 3.885781e-16</span></span>
+<span><span class="co">#&gt; [1] 1.94289e-16</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">qr_stream</span>,type<span class="op">=</span><span class="st">"response"</span>,se.fit<span class="op">=</span><span class="cn">TRUE</span><span class="op">)</span><span class="op">$</span><span class="va">se.fit</span><span class="op">)</span></span>
 <span><span class="co">#&gt; [1] 0.05558614 0.06720906 0.05796655 0.05398368 0.06837212 0.05648853</span></span></code></pre></div>
 <p>For this well-conditioned example, the two methods give essentially
@@ -306,8 +434,7 @@ blocks. Storage consists of the current block, small records of block
 sizes, and summaries whose size grows with the square of the number of
 coefficients. Thus, this approach addresses a large number of
 observations; a very large number of predictors can still require
-substantial memory. The default solver and the existing
-<code>"auto"</code> choice are unchanged.</p>
+substantial memory.</p>
 <p>Bias-reduced QR fits check the remaining change in the fitted linear
 predictors together with the joint adjusted score and, when estimated,
 dispersion. This is useful when nearly redundant predictors have large
@@ -320,7 +447,7 @@ precision. Fits that still fail these checks retain their nonconvergence
 flag. The bias-reduction vignette illustrates the saved diagnostics.</p>
 </div>
 <div class="section level2">
-<h2 id="bias-reduction-with-repeated-block-reads">Bias reduction with repeated block reads<a class="anchor" aria-label="anchor" href="#bias-reduction-with-repeated-block-reads"></a>
+<h2 id="bias-reduction-for-sparse-mapped-and-streamed-data">Bias reduction for sparse, mapped, and streamed data<a class="anchor" aria-label="anchor" href="#bias-reduction-for-sparse-mapped-and-streamed-data"></a>
 </h2>
 <p>A large dataset can still contain small or imbalanced subgroups for
 which bias reduction is useful. The same <code>firth=TRUE</code> option
@@ -335,7 +462,7 @@ reuse the information matrix while continuing to update the
 response-dependent adjustment. The reader still visits each block in
 order because fitted means and response contributions must be
 updated.</p>
-<div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">149</span><span class="op">)</span></span>
 <span><span class="va">positive</span> <span class="op">&lt;-</span> <span class="va">raw</span></span>
 <span><span class="va">positive</span><span class="op">$</span><span class="va">y</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/GammaDist.html" class="external-link">rgamma</a></span><span class="op">(</span><span class="va">n</span>,shape<span class="op">=</span><span class="fl">2</span>,scale<span class="op">=</span><span class="fu"><a href="https://rdrr.io/r/base/Log.html" class="external-link">exp</a></span><span class="op">(</span><span class="fl">.2</span><span class="op">+</span><span class="fl">.3</span><span class="op">*</span><span class="va">positive</span><span class="op">$</span><span class="va">x</span><span class="op">)</span><span class="op">/</span><span class="fl">2</span><span class="op">)</span></span>
@@ -349,17 +476,14 @@ updated.</p>
 <span><span class="co">#&gt; [1] 1.045563</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>passes<span class="op">=</span><span class="va">bias_stream</span><span class="op">$</span><span class="va">passes</span>,blocks_read<span class="op">=</span><span class="va">bias_stream</span><span class="op">$</span><span class="va">chunk.reads</span><span class="op">)</span></span>
 <span><span class="co">#&gt;      passes blocks_read </span></span>
-<span><span class="co">#&gt;           7          28</span></span></code></pre></div>
-<p>Gamma dispersion calculations also combine identical prior weights
-within each block, avoiding repeated distribution calculations for
-observations that contribute the same term. This combination uses only
-the current block and does not retain all weights from the source. The
-fitting state includes matrices whose dimensions depend on the number of
-coefficients and, for Gamma-log, a coefficient-length adjustment vector.
-In-memory sparse fits additionally retain one leverage value per
-observation, consistent with their existing observation-level working
-vectors. The optimization reduces arithmetic within a pass; it does not
-remove the need for repeatable data or imply fewer reader passes.</p>
+<span><span class="co">#&gt;           6          24</span></span></code></pre></div>
+<p>Gamma dispersion calculations combine identical prior weights within
+each block, using only the current block. The fitting state includes
+matrices whose dimensions depend on the number of coefficients and, for
+Gamma-log, a coefficient-length adjustment vector. In-memory sparse fits
+additionally retain one leverage value per observation. Combining
+weights reduces arithmetic within a pass but not the number of passes,
+and the data must still be repeatable.</p>
 </div>
 <div class="section level2">
 <h2 id="prediction-and-robust-inference">Prediction and robust inference<a class="anchor" aria-label="anchor" href="#prediction-and-robust-inference"></a>
@@ -376,7 +500,7 @@ reduce them to a small summary before the next block is read. In the
 following example, only four block means are retained. The name
 <code>sink</code> refers to this destination for the calculated
 values.</p>
-<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">chunk_means</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/numeric.html" class="external-link">numeric</a></span><span class="op">(</span><span class="fl">4</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">stream_fit</span>,type<span class="op">=</span><span class="st">"response"</span>,</span>
 <span>        sink<span class="op">=</span><span class="kw">function</span><span class="op">(</span><span class="va">value</span>,<span class="va">k</span><span class="op">)</span> <span class="va">chunk_means</span><span class="op">[</span><span class="va">k</span><span class="op">]</span> <span class="op">&lt;&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/mean.html" class="external-link">mean</a></span><span class="op">(</span><span class="va">value</span><span class="op">)</span><span class="op">)</span></span>
@@ -402,7 +526,7 @@ many groups are available. The <code>get_cluster(k)</code> function
 below supplies the group identifiers in the same row order as data block
 <code>k</code>. The <code>HC1</code> option applies a finite-sample
 rescaling of this covariance calculation.</p>
-<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">cluster_ids</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq_len</a></span><span class="op">(</span><span class="fl">120</span><span class="op">)</span>,each<span class="op">=</span><span class="fl">10</span><span class="op">)</span></span>
 <span><span class="va">get_cluster</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">k</span><span class="op">)</span> <span class="va">cluster_ids</span><span class="op">[</span><span class="op">(</span><span class="op">(</span><span class="va">k</span><span class="op">-</span><span class="fl">1L</span><span class="op">)</span><span class="op">*</span><span class="va">chunk_rows</span><span class="op">+</span><span class="fl">1L</span><span class="op">)</span><span class="op">:</span><span class="op">(</span><span class="va">k</span><span class="op">*</span><span class="va">chunk_rows</span><span class="op">)</span><span class="op">]</span></span>
 <span><span class="va">V</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm_vcov.html">fastglm_vcov</a></span><span class="op">(</span><span class="va">stream_fit</span>,type<span class="op">=</span><span class="st">"HC1"</span>,cluster<span class="op">=</span><span class="va">get_cluster</span><span class="op">)</span></span>
@@ -445,7 +569,7 @@ declared category.</p>
 weights. Here the reader selects rows from an in-memory table to make
 the construction visible. For a dataset larger than memory, the reader
 would obtain each block from a file or database instead.</p>
-<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">housing</span> <span class="op">&lt;-</span> <span class="fu">MASS</span><span class="fu">::</span><span class="va"><a href="https://rdrr.io/pkg/MASS/man/housing.html" class="external-link">housing</a></span></span>
 <span><span class="va">housing_source</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm_source.html">fastglm_source</a></span><span class="op">(</span></span>
 <span>    <span class="kw">function</span><span class="op">(</span><span class="va">k</span><span class="op">)</span> <span class="va">housing</span><span class="op">[</span><span class="op">(</span><span class="op">(</span><span class="va">k</span><span class="op">-</span><span class="fl">1L</span><span class="op">)</span><span class="op">*</span><span class="fl">18L</span><span class="op">+</span><span class="fl">1L</span><span class="op">)</span><span class="op">:</span><span class="op">(</span><span class="va">k</span><span class="op">*</span><span class="fl">18L</span><span class="op">)</span>,,drop<span class="op">=</span><span class="cn">FALSE</span><span class="op">]</span>,</span>
@@ -456,7 +580,7 @@ would obtain each block from a file or database instead.</p>
 <span><span class="co">#&gt; Proportional-odds regression</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Call:</span></span>
-<span><span class="co">#&gt; fastglm::fastglm_ordinal_streaming(source = housing_source, firth = TRUE)</span></span>
+<span><span class="co">#&gt; fastglm_ordinal_streaming(source = housing_source, firth = TRUE)</span></span>
 <span><span class="co">#&gt; Estimation: mean bias reduction</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Location coefficients (positive means higher outcomes):</span></span>
@@ -482,6 +606,7 @@ would obtain each block from a file or database instead.</p>
 <span><span class="co">#&gt; Numerical diagnostics</span></span>
 <span><span class="co">#&gt; Convergence: converged (7 iterations)</span></span>
 <span><span class="co">#&gt; Estimable coefficients (rank): 8</span></span>
+<span><span class="co">#&gt; Threads: 7</span></span>
 <span><span class="co">#&gt; Boundary flag: no</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt;                                             Check     Value</span></span>
@@ -494,14 +619,14 @@ would obtain each block from a file or database instead.</p>
 <p>To allow contact with other residents to have a separate association
 at each satisfaction threshold, the same source can be fitted with
 <code>nonparallel=~Cont</code>:</p>
-<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">ordinal_partial_stream</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm_ordinal_streaming.html">fastglm_ordinal_streaming</a></span><span class="op">(</span></span>
 <span>    <span class="va">housing_source</span>,nonparallel<span class="op">=</span><span class="op">~</span><span class="va">Cont</span>,firth<span class="op">=</span><span class="cn">TRUE</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary</a></span><span class="op">(</span><span class="va">ordinal_partial_stream</span><span class="op">)</span></span>
 <span><span class="co">#&gt; Partial proportional-odds regression</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Call:</span></span>
-<span><span class="co">#&gt; fastglm::fastglm_ordinal_streaming(source = housing_source, firth = TRUE, </span></span>
+<span><span class="co">#&gt; fastglm_ordinal_streaming(source = housing_source, firth = TRUE, </span></span>
 <span><span class="co">#&gt;     nonparallel = ~Cont)</span></span>
 <span><span class="co">#&gt; Estimation: mean bias reduction</span></span>
 <span><span class="co">#&gt; </span></span>
@@ -548,7 +673,7 @@ above, this function is the destination for the calculated values; it
 can write them to a file or retain only a summary. The following example
 retains the predicted number of residents in each satisfaction category
 for each block.</p>
-<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">category_totals</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fl">0</span>,<span class="fl">4L</span>,<span class="fu"><a href="https://rdrr.io/r/base/nlevels.html" class="external-link">nlevels</a></span><span class="op">(</span><span class="va">housing</span><span class="op">$</span><span class="va">Sat</span><span class="op">)</span>,</span>
 <span>    dimnames<span class="op">=</span><span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/paste.html" class="external-link">paste0</a></span><span class="op">(</span><span class="st">"block"</span>,<span class="fl">1</span><span class="op">:</span><span class="fl">4</span><span class="op">)</span>,<span class="fu"><a href="https://rdrr.io/r/base/levels.html" class="external-link">levels</a></span><span class="op">(</span><span class="va">housing</span><span class="op">$</span><span class="va">Sat</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">ordinal_stream</span>,sink<span class="op">=</span><span class="kw">function</span><span class="op">(</span><span class="va">value</span>,<span class="va">k</span><span class="op">)</span> <span class="op">{</span></span>
@@ -590,7 +715,7 @@ accumulate the observed sensitivity of the ordinary scores and their
 variability. Its covariance agrees with the retained-data calculation,
 including for partial models and mean-bias-reduced estimates. The latter
 use the first-order ordinary-score convention explained in the <a href="ordinal-fastglm.html#ordinal-robust">ordinal guide</a>.</p>
-<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb17"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">V_ordinal</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm_vcov.html">fastglm_vcov</a></span><span class="op">(</span><span class="va">ordinal_partial_stream</span>,type<span class="op">=</span><span class="st">"HC0"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="../reference/fastglm_average.html">fastglm_average</a></span><span class="op">(</span><span class="va">ordinal_partial_stream</span>,newdata<span class="op">=</span><span class="va">housing</span>,</span>
 <span>                weights<span class="op">=</span><span class="va">housing</span><span class="op">$</span><span class="va">Freq</span>,vcov.<span class="op">=</span><span class="va">V_ordinal</span><span class="op">)</span></span>
@@ -603,7 +728,7 @@ several source blocks. The next example uses the synthetic predictor
 rows defined earlier, with an ordered outcome and 120 group identifiers.
 Repeating the identifiers across blocks illustrates how the score
 contributions are combined for a group.</p>
-<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb18"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">110305</span><span class="op">)</span></span>
 <span><span class="va">ordered_data</span> <span class="op">&lt;-</span> <span class="va">raw</span></span>
 <span><span class="va">ordered_data</span><span class="op">$</span><span class="va">rating</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/factor.html" class="external-link">ordered</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/cut.html" class="external-link">cut</a></span><span class="op">(</span><span class="fl">.5</span><span class="op">*</span><span class="va">ordered_data</span><span class="op">$</span><span class="va">x</span><span class="op">+</span><span class="fu"><a href="https://rdrr.io/r/stats/Logistic.html" class="external-link">rlogis</a></span><span class="op">(</span><span class="va">n</span><span class="op">)</span>,</span>
@@ -622,7 +747,7 @@ contributions are combined for a group.</p>
 <span><span class="co">#&gt; Partial proportional-odds regression</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Call:</span></span>
-<span><span class="co">#&gt; fastglm::fastglm_ordinal_streaming(source = ordinal_source, firth = TRUE, </span></span>
+<span><span class="co">#&gt; fastglm_ordinal_streaming(source = ordinal_source, firth = TRUE, </span></span>
 <span><span class="co">#&gt;     nonparallel = ~x)</span></span>
 <span><span class="co">#&gt; Estimation: mean bias reduction</span></span>
 <span><span class="co">#&gt; </span></span>
@@ -667,7 +792,7 @@ accumulated totals, so <code><a href="../reference/fastglm_ordinal_assess.html">
 them in one source pass. The default result contains the overall scores
 and calibration tables; it does not retain an entry for every input
 row.</p>
-<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb19"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">ordinal_assessment</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm_ordinal_assess.html">fastglm_ordinal_assess</a></span><span class="op">(</span><span class="va">ordinal_partial_stream</span>,bins<span class="op">=</span><span class="fl">5</span><span class="op">)</span></span>
 <span><span class="va">ordinal_assessment</span></span>
 <span><span class="co">#&gt; Ordinal assessment (training source)</span></span>
@@ -685,7 +810,7 @@ collects the row-score table in memory. Alternatively, a function
 supplied as <code>sink</code> receives each original block’s row scores.
 This function is the output destination: it can write the result and
 release the block before the next is read.</p>
-<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb20"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">score_directory</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempfile</a></span><span class="op">(</span><span class="st">"ordinal-scores-"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/base/files2.html" class="external-link">dir.create</a></span><span class="op">(</span><span class="va">score_directory</span><span class="op">)</span></span>
 <span><span class="va">save_scores</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">value</span>,<span class="va">k</span><span class="op">)</span></span>
@@ -709,7 +834,7 @@ categories and calibration bins.</p>
 partial housing model, the following test asks whether the
 threshold-specific contact slopes can be replaced by one common contact
 effect:</p>
-<div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb21"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/fastglm_po_test.html">fastglm_po_test</a></span><span class="op">(</span><span class="va">ordinal_partial_stream</span>,terms<span class="op">=</span><span class="st">"Cont"</span><span class="op">)</span></span>
 <span><span class="co">#&gt; Partial proportional-odds expected-information score test</span></span>
 <span><span class="co">#&gt; Terms: Cont</span></span>
@@ -722,8 +847,8 @@ effect:</p>
 <span><span class="co">#&gt; Note: Ordinary efficient score at the ML null; first-order chi-square</span></span>
 <span><span class="co">#&gt;   approximation.</span></span></code></pre></div>
 <p>The default score test refits the null by maximum likelihood.
-<code>null.estimation="meanBR"</code> requests the established
-ordinary-score calculation at a bias-reduced null estimate, and
+<code>null.estimation="meanBR"</code> requests the ordinary-score
+calculation at a bias-reduced null estimate, and
 <code>method="lr"</code> compares full and restricted partial models
 fitted by maximum likelihood. The <a href="ordinal-fastglm.html#ordinal-partial-comparisons">ordinal
 guide</a> explains their hypotheses and first-order interpretation.
@@ -732,11 +857,12 @@ calculate information across all blocks. No observation-level design or
 outcome array is collected.</p>
 <p>An optional diagnostic pass can locate rows with the smallest fitted
 probabilities or cumulative-predictor gaps:</p>
-<div class="sourceCode" id="cb17"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb22"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="../reference/fastglm_diagnostics.html">fastglm_diagnostics</a></span><span class="op">(</span><span class="va">ordinal_partial_stream</span>,boundary<span class="op">=</span><span class="cn">TRUE</span>,max.rows<span class="op">=</span><span class="fl">3</span><span class="op">)</span></span>
 <span><span class="co">#&gt; Numerical diagnostics</span></span>
 <span><span class="co">#&gt; Convergence: converged (8 iterations)</span></span>
 <span><span class="co">#&gt; Estimable coefficients (rank): 9</span></span>
+<span><span class="co">#&gt; Threads: 7</span></span>
 <span><span class="co">#&gt; Boundary flag: no</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt;                                             Check     Value</span></span>
@@ -786,7 +912,7 @@ supplied query per block. The queries should divide the observations
 without overlap and return them in a fixed order. The database contents
 used by the queries must remain unchanged across passes, for example by
 reading a fixed snapshot of the table.</p>
-<div class="sourceCode" id="cb18"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb23"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">parquet_source</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm_source_arrow.html">fastglm_source_arrow</a></span><span class="op">(</span></span>
 <span>    files<span class="op">=</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"part-1.parquet"</span>,<span class="st">"part-2.parquet"</span><span class="op">)</span>,</span>
 <span>    formula<span class="op">=</span><span class="va">y</span><span class="op">~</span><span class="va">x</span><span class="op">+</span><span class="va">g</span>, prototype<span class="op">=</span><span class="va">prototype</span><span class="op">)</span></span>
@@ -804,7 +930,7 @@ permits the same fitting routine to operate on files, databases, or
 other repeatable readers.</p>
 </div>
 <div class="section level2">
-<h2 id="count-and-two-part-models-from-the-same-readers">Count and two-part models from the same readers<a class="anchor" aria-label="anchor" href="#count-and-two-part-models-from-the-same-readers"></a>
+<h2 id="streaming-negative-binomial-hurdle-and-two-part-models">Streaming negative binomial, hurdle, and two-part models<a class="anchor" aria-label="anchor" href="#streaming-negative-binomial-hurdle-and-two-part-models"></a>
 </h2>
 <p>Negative-binomial, hurdle, and semicontinuous two-part models can
 also use repeatable sources. A two-component formula gives the count or
@@ -812,7 +938,7 @@ positive-outcome predictors before <code>|</code> and the binary
 predictors after it. For example, the following hurdle model describes
 whether a count is positive and, separately, its distribution among
 positive counts.</p>
-<div class="sourceCode" id="cb19"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb24"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">hurdle_source</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm_source.html">fastglm_source</a></span><span class="op">(</span><span class="va">get_data</span>,<span class="fl">4</span>,</span>
 <span>                                 formula<span class="op">=</span><span class="va">y</span><span class="op">~</span><span class="va">x</span><span class="op">+</span><span class="va">g</span><span class="op">|</span><span class="va">x</span>,prototype<span class="op">=</span><span class="va">raw</span><span class="op">)</span></span>
 <span><span class="va">hurdle_stream</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm_hurdle.html">fastglm_hurdle</a></span><span class="op">(</span><span class="va">hurdle_source</span>,dist<span class="op">=</span><span class="st">"poisson"</span><span class="op">)</span></span>

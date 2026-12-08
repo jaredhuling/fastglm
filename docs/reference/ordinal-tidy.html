@@ -18,7 +18,7 @@ location slopes and the estimation method retained in model summaries."><!-- mat
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">fastglm</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.3</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.5</span>
       </span>
     </div>
 
@@ -54,10 +54,18 @@ location slopes and the estimation method retained in model summaries."><!-- mat
     <li>
       <a href="../articles/ordinal-fastglm.html">Ordered outcomes and cumulative-link models with fastglm</a>
     </li>
+    <li>
+      <a href="../articles/multinom-fastglm.html">Multinomial logit models with fastglm</a>
+    </li>
     <li class="divider">
     <li class="dropdown-header">Large data</li>
     <li>
       <a href="../articles/large-data-fastglm.html">Large-data estimation and inference with fastglm</a>
+    </li>
+    <li class="divider">
+    <li class="dropdown-header">Other packages</li>
+    <li>
+      <a href="../articles/ecosystem-fastglm.html">Using fastglm with emmeans, broom, and tidymodels</a>
     </li>
     <li class="divider">
     <li class="dropdown-header">Performance and stability</li>
@@ -65,10 +73,7 @@ location slopes and the estimation method retained in model summaries."><!-- mat
       <a href="../articles/benchmarks-fastglm.html">Benchmark Study for 'fastglm'</a>
     </li>
     <li>
-      <a href="../articles/nb-convergence-fastglm.html">Negative Binomial Convergence: fastglm vs MASS</a>
-    </li>
-    <li>
-      <a href="../articles/nb-stability-fastglm.html">Negative Binomial Stability Benchmark: fastglm vs MASS</a>
+      <a href="../articles/stability-fastglm.html">Numerical stability of fastglm</a>
     </li>
   </ul></li>
 <li>
@@ -165,21 +170,26 @@ the same row order. With <code>na.exclude</code>, include the omitted rows.</p><
 </dl></div>
     <div id="value">
     <h2>Value</h2>
-    <p>A data frame with one row per parameter for <code>tidy()</code>, one
-  row per model for <code>glance()</code>, or one row per observation for
-  <code>augment()</code>.</p>
+    <p>A data frame with one row per parameter for <code><a href="https://generics.r-lib.org/reference/tidy.html" class="external-link">tidy()</a></code>, one
+  row per model for <code><a href="https://generics.r-lib.org/reference/glance.html" class="external-link">glance()</a></code>, or one row per observation for
+  <code><a href="https://generics.r-lib.org/reference/augment.html" class="external-link">augment()</a></code>.</p>
     </div>
     <div id="details">
     <h2>Details</h2>
     <p>Thresholds have no reported zero-null statistic or p-value.
   Nonconverged fits retain point estimates with unavailable uncertainty.
-  For bias-reduced fits, the likelihood, AIC, and BIC in <code>glance()</code>
+  For bias-reduced fits, the likelihood, AIC, and BIC in <code><a href="https://generics.r-lib.org/reference/glance.html" class="external-link">glance()</a></code>
   use the ordinary likelihood evaluated at those estimates; this is not
   a maximized likelihood or a bias-reduced information criterion.</p>
-<p><code>augment()</code> appends a matrix column <code>.fitted</code> of category
+<p><code><a href="https://generics.r-lib.org/reference/augment.html" class="external-link">augment()</a></code> appends a matrix column <code>.fitted</code> of category
   probabilities, an ordered-factor column <code>.class</code>, and, for training
   rows, probability-scale residuals in <code>.resid</code>. The optional matrix
   column <code>.se.fit</code> contains model-based probability standard errors.
+  The same probabilities are also supplied one column per category as
+  <code>.prob_&lt;level&gt;</code>, the shape used by the multinomial method
+  (<code><a href="fastglm-augment.html">fastglm-augment</a></code>); the matrix column <code>.fitted</code> keeps
+  its existing shape. The result is a tibble when the tibble package is
+  installed, as for the other <code><a href="https://generics.r-lib.org/reference/augment.html" class="external-link">augment()</a></code> methods.
   When original data are not supplied, retained model-frame or design values
   are used; covariates in omitted rows are unavailable and restored as missing.</p>
     </div>

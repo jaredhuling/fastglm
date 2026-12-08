@@ -32,7 +32,7 @@
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">fastglm</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.3</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.5</span>
       </span>
     </div>
 
@@ -72,6 +72,9 @@
     <li>
       <a href="../articles/ordinal-fastglm.html">Ordered outcomes and cumulative-link models with fastglm</a>
     </li>
+    <li>
+      <a href="../articles/multinom-fastglm.html">Multinomial logit models with fastglm</a>
+    </li>
     <li class="divider">
     </li>
 <li class="dropdown-header">Large data</li>
@@ -80,15 +83,18 @@
     </li>
     <li class="divider">
     </li>
+<li class="dropdown-header">Other packages</li>
+    <li>
+      <a href="../articles/ecosystem-fastglm.html">Using fastglm with emmeans, broom, and tidymodels</a>
+    </li>
+    <li class="divider">
+    </li>
 <li class="dropdown-header">Performance and stability</li>
     <li>
       <a href="../articles/benchmarks-fastglm.html">Benchmark Study for 'fastglm'</a>
     </li>
     <li>
-      <a href="../articles/nb-convergence-fastglm.html">Negative Binomial Convergence: fastglm vs MASS</a>
-    </li>
-    <li>
-      <a href="../articles/nb-stability-fastglm.html">Negative Binomial Stability Benchmark: fastglm vs MASS</a>
+      <a href="../articles/stability-fastglm.html">Numerical stability of fastglm</a>
     </li>
   </ul>
 </li>
@@ -174,17 +180,17 @@ product
 <span><span class="co">#&gt;     data = d)</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Coefficients:</span></span>
-<span><span class="co">#&gt;                    Estimate Std. Error z value Pr(&gt;|z|)    </span></span>
-<span><span class="co">#&gt; count_(Intercept)  4.220789   0.209400  20.157  &lt; 1e-04 ***</span></span>
-<span><span class="co">#&gt; count_age          0.015317   0.003991   3.838 0.000124 ***</span></span>
-<span><span class="co">#&gt; count_severity     0.412469   0.038743  10.646  &lt; 1e-04 ***</span></span>
-<span><span class="co">#&gt; zero_(Intercept)  -1.713377   0.375465  -4.563  &lt; 1e-04 ***</span></span>
-<span><span class="co">#&gt; zero_age           0.024144   0.007305   3.305 0.000950 ***</span></span>
-<span><span class="co">#&gt; zero_severity      0.515819   0.077785   6.631  &lt; 1e-04 ***</span></span>
+<span><span class="co">#&gt;                       Estimate Std. Error z value Pr(&gt;|z|)    </span></span>
+<span><span class="co">#&gt; positive_(Intercept)  4.220789   0.209400  20.157  &lt; 1e-04 ***</span></span>
+<span><span class="co">#&gt; positive_age          0.015317   0.003991   3.838 0.000124 ***</span></span>
+<span><span class="co">#&gt; positive_severity     0.412469   0.038743  10.646  &lt; 1e-04 ***</span></span>
+<span><span class="co">#&gt; zero_(Intercept)     -1.713377   0.375465  -4.563  &lt; 1e-04 ***</span></span>
+<span><span class="co">#&gt; zero_age              0.024144   0.007305   3.305 0.000950 ***</span></span>
+<span><span class="co">#&gt; zero_severity         0.515819   0.077785   6.631  &lt; 1e-04 ***</span></span>
 <span><span class="co">#&gt; ---</span></span>
 <span><span class="co">#&gt; Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</span></span>
 <span><span class="co">#&gt; </span></span>
-<span><span class="co">#&gt; Log-likelihood: -2313</span></span>
+<span><span class="co">#&gt; Log-likelihood: -2312.40</span></span>
 <span><span class="co">#&gt; Observations: 800</span></span>
 <span><span class="co">#&gt; Convergence: converged</span></span></code></pre></div>
 <p>The first right-hand side specifies the positive-outcome regression,
@@ -209,8 +215,8 @@ selected term wherever it occurs in the two regressions.</p>
 <span><span class="co">#&gt;      113.3  1 &lt; 1e-04</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Tested contrasts:</span></span>
-<span><span class="co">#&gt;                Estimate Std. Error    Null</span></span>
-<span><span class="co">#&gt; count_severity  0.41247    0.03874 0.00000</span></span>
+<span><span class="co">#&gt;                   Estimate Std. Error    Null</span></span>
+<span><span class="co">#&gt; positive_severity  0.41247    0.03874 0.00000</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Note: First-order chi-square approximation; validity depends on coefficient</span></span>
 <span><span class="co">#&gt;   estimability and the covariance assumptions.</span></span>
@@ -241,9 +247,9 @@ selected term wherever it occurs in the two regressions.</p>
 <span><span class="co">#&gt;      157.3  2 &lt; 1e-04</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Tested contrasts:</span></span>
-<span><span class="co">#&gt;                Estimate Std. Error    Null</span></span>
-<span><span class="co">#&gt; count_severity  0.41247    0.03874 0.00000</span></span>
-<span><span class="co">#&gt; zero_severity   0.51582    0.07779 0.00000</span></span>
+<span><span class="co">#&gt;                   Estimate Std. Error    Null</span></span>
+<span><span class="co">#&gt; positive_severity  0.41247    0.03874 0.00000</span></span>
+<span><span class="co">#&gt; zero_severity      0.51582    0.07779 0.00000</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Note: First-order chi-square approximation; validity depends on coefficient</span></span>
 <span><span class="co">#&gt;   estimability and the covariance assumptions.</span></span></code></pre></div>
@@ -265,9 +271,9 @@ Predictions make this distinction explicit.</p>
 <span><span class="fu"><a href="https://rdrr.io/r/base/cbind.html" class="external-link">cbind</a></span><span class="op">(</span>probability_positive<span class="op">=</span><span class="fl">1</span><span class="op">-</span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">fit</span>,<span class="va">new</span>,type<span class="op">=</span><span class="st">"zero"</span><span class="op">)</span>,</span>
 <span>      positive_mean<span class="op">=</span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">fit</span>,<span class="va">new</span>,type<span class="op">=</span><span class="st">"count"</span><span class="op">)</span>,</span>
 <span>      marginal_mean<span class="op">=</span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">fit</span>,<span class="va">new</span>,type<span class="op">=</span><span class="st">"response"</span><span class="op">)</span><span class="op">)</span></span>
-<span><span class="co">#&gt;   probability_positive positive_mean marginal_mean</span></span>
-<span><span class="co">#&gt; 1            0.3213365      125.6466      40.37485</span></span>
-<span><span class="co">#&gt; 2            0.4341924      170.6843      74.10982</span></span>
+<span><span class="co">#&gt;      probability_positive positive_mean marginal_mean</span></span>
+<span><span class="co">#&gt; [1,]            0.3213365      125.6466      40.37485</span></span>
+<span><span class="co">#&gt; [2,]            0.4341924      170.6843      74.10982</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">fit</span>,<span class="va">new</span>,type<span class="op">=</span><span class="st">"response"</span>,se.fit<span class="op">=</span><span class="cn">TRUE</span><span class="op">)</span></span>
 <span><span class="co">#&gt; Predictions with standard errors</span></span>
 <span><span class="co">#&gt; Scale: response mean</span></span>
@@ -342,9 +348,9 @@ blocks.</p>
 <span><span class="co">#&gt;        195  2 &lt; 1e-04</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Tested contrasts:</span></span>
-<span><span class="co">#&gt;                Estimate Std. Error    Null</span></span>
-<span><span class="co">#&gt; count_severity  0.41247    0.03199 0.00000</span></span>
-<span><span class="co">#&gt; zero_severity   0.51582    0.07754 0.00000</span></span>
+<span><span class="co">#&gt;                   Estimate Std. Error    Null</span></span>
+<span><span class="co">#&gt; positive_severity  0.41247    0.03199 0.00000</span></span>
+<span><span class="co">#&gt; zero_severity      0.51582    0.07754 0.00000</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Note: First-order chi-square approximation; validity depends on coefficient</span></span>
 <span><span class="co">#&gt;   estimability and the covariance assumptions.</span></span></code></pre></div>

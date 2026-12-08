@@ -32,7 +32,7 @@
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">fastglm</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.3</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.5</span>
       </span>
     </div>
 
@@ -72,6 +72,9 @@
     <li>
       <a href="../articles/ordinal-fastglm.html">Ordered outcomes and cumulative-link models with fastglm</a>
     </li>
+    <li>
+      <a href="../articles/multinom-fastglm.html">Multinomial logit models with fastglm</a>
+    </li>
     <li class="divider">
     </li>
 <li class="dropdown-header">Large data</li>
@@ -80,15 +83,18 @@
     </li>
     <li class="divider">
     </li>
+<li class="dropdown-header">Other packages</li>
+    <li>
+      <a href="../articles/ecosystem-fastglm.html">Using fastglm with emmeans, broom, and tidymodels</a>
+    </li>
+    <li class="divider">
+    </li>
 <li class="dropdown-header">Performance and stability</li>
     <li>
       <a href="../articles/benchmarks-fastglm.html">Benchmark Study for 'fastglm'</a>
     </li>
     <li>
-      <a href="../articles/nb-convergence-fastglm.html">Negative Binomial Convergence: fastglm vs MASS</a>
-    </li>
-    <li>
-      <a href="../articles/nb-stability-fastglm.html">Negative Binomial Stability Benchmark: fastglm vs MASS</a>
+      <a href="../articles/stability-fastglm.html">Numerical stability of fastglm</a>
     </li>
   </ul>
 </li>
@@ -130,14 +136,14 @@ Huling</h4>
     
     
 <p>The <em>fastglm</em> package provides regression models for
-continuous, binary, count, and ordered outcomes, with an emphasis on
-efficient computation and numerical stability. Its scope includes
-model-specific mean bias reduction, coefficient and model-assumption
-tests, probability and mean-response summaries, and methods for repeated
-fitting or data too large to retain as a dense design. This overview
-identifies the available models and methods before developing a common
-workflow for specification, diagnostics, uncertainty, and repeated
-outcomes.</p>
+continuous, binary, count, ordered, and unordered categorical outcomes,
+with an emphasis on efficient computation and numerical stability. Its
+scope includes model-specific mean bias reduction, coefficient and
+model-assumption tests, probability and mean-response summaries, and
+methods for repeated fitting or data too large to retain as a dense
+design. This overview identifies the available models and methods before
+developing a common workflow for specification, diagnostics,
+uncertainty, and repeated outcomes.</p>
 <div class="section level2">
 <h2 id="package-scope">Package scope and model selection<a class="anchor" aria-label="anchor" href="#package-scope"></a>
 </h2>
@@ -217,6 +223,15 @@ probit, and complementary log-log links; ML or mean bias reduction. <a href="ord
 computation</a>
 </td>
 </tr>
+<tr class="even">
+<td align="left">Unordered outcome categories</td>
+<td align="left"><code><a href="../reference/fastglm_multinom.html">fastglm_multinom()</a></code></td>
+<td align="left">Multinomial (baseline-category) logit for individual or
+grouped data; ML or mean bias reduction; a conjugate gradient solver for
+many categories. <a href="multinom-fastglm.html">Multinomial
+models</a>
+</td>
+</tr>
 </tbody>
 </table>
 <p>Mean bias reduction is requested with <code>firth=TRUE</code> in the
@@ -224,9 +239,9 @@ interfaces that support it. For GLMs, support depends on the family and
 link; a fixed-size negative-binomial family supplied through
 <code>negbin(theta)</code> differs from jointly estimating size with
 <code><a href="../reference/fastglm_nb.html">fastglm_nb()</a></code>. The truncated, hurdle, and zero-inflated
-count interfaces above currently use ML. The <a href="firth-fastglm.html">bias-reduction guide</a> lists the supported
-GLM combinations, while the ordinal and two-part guides describe their
-respective adjustments.</p>
+count interfaces above use ML. The <a href="firth-fastglm.html">bias-reduction guide</a> lists the supported
+GLM combinations, while the ordinal, multinomial, and two-part guides
+describe their respective adjustments.</p>
 </div>
 <div class="section level3">
 <h3 id="inference-prediction-and-assessment">Inference, prediction, and assessment<a class="anchor" aria-label="anchor" href="#inference-prediction-and-assessment"></a>
@@ -276,14 +291,28 @@ constraints; <code><a href="../reference/fastglm_po_test.html">fastglm_po_test()
 dense or streamed common-slope and partial models</td>
 </tr>
 <tr class="even">
+<td align="left">Likelihood-ratio comparisons of nested models</td>
+<td align="left">
+<code><a href="https://rdrr.io/r/stats/anova.html" class="external-link">anova()</a></code>, <code><a href="https://rdrr.io/r/stats/add1.html" class="external-link">drop1()</a></code>, and
+<code><a href="https://recipes.tidymodels.org/reference/step.html" class="external-link">step()</a></code>
+</td>
+<td align="left">Every model class, including streamed and
+<code>bigmemory</code> fits, after checks that the models use the same
+data and are nested; <code><a href="https://recipes.tidymodels.org/reference/step.html" class="external-link">step()</a></code> for fits held in memory other
+than multinomial fits. <a href="#comparing-models">Comparing
+models</a>
+</td>
+</tr>
+<tr class="odd">
 <td align="left">Robust or clustered standard errors</td>
 <td align="left">
 <code><a href="../reference/fastglm_vcov.html">fastglm_vcov()</a></code> and supported
 <code>vcov(type=...)</code> methods</td>
-<td align="left">GLMs, count and two-part models, and dense or streamed
-ordinal fits, subject to each class’s requirements</td>
+<td align="left">GLMs, count and two-part models, dense or streamed
+ordinal fits, and multinomial fits from any input, subject to each
+class’s requirements</td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td align="left">Response or probability summaries</td>
 <td align="left">
 <code>predict(se.fit=TRUE)</code>,
@@ -292,9 +321,9 @@ ordinal fits, subject to each class’s requirements</td>
 </td>
 <td align="left">Predictions and averages for supported classes;
 automatic marginal effects target common-slope or partial ordinal
-probabilities</td>
+probabilities and multinomial category probabilities</td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td align="left">Refitting uncertainty and model assessment</td>
 <td align="left">
 <code><a href="../reference/fastglm_bootstrap.html">fastglm_bootstrap()</a></code>,
@@ -316,7 +345,7 @@ General constrained coefficient inference requires retained
 observations. The <a href="ordinal-fastglm.html#ordinal-scope">ordinal
 support guide</a> states these distinctions explicitly. The sections
 below explain <a href="#inference-and-population-averages">coefficient
-uncertainty and population averages</a>, <a href="#joint-coefficient-tests">joint tests</a>, and <a href="#specifying-the-mean-model">readable result displays</a>.</p>
+uncertainty and population averages</a>, <a href="#joint-coefficient-tests">joint tests</a>, <a href="#comparing-models">likelihood-ratio comparisons</a>, and <a href="#specifying-the-mean-model">readable result displays</a>.</p>
 </div>
 <div class="section level3">
 <h3 id="data-size-and-repeated-fitting">Data size and repeated fitting<a class="anchor" aria-label="anchor" href="#data-size-and-repeated-fitting"></a>
@@ -344,8 +373,8 @@ and diagnostic methods</td>
 matrices</td>
 <td align="left">Sparse matrices and <code><a href="https://rdrr.io/pkg/bigmemory/man/big.matrix.html" class="external-link">bigmemory::big.matrix</a></code>
 inputs</td>
-<td align="left">GLMs; selected count interfaces also accept sparse
-designs. <a href="large-data-fastglm.html#sparse-and-mapped-matrices">Large-data
+<td align="left">GLMs and multinomial models; selected count interfaces
+also accept sparse designs. <a href="large-data-fastglm.html#sparse-and-mapped-matrices">Large-data
 guide</a>
 </td>
 </tr>
@@ -354,8 +383,8 @@ guide</a>
 <td align="left">
 <code><a href="../reference/fastglm_source.html">fastglm_source()</a></code>, Arrow and DBI adapters,
 and streaming fitters</td>
-<td align="left">GLMs, negative-binomial, hurdle, two-part, and
-common-slope or partial ordinal models. <a href="large-data-fastglm.html">Streaming computation</a>
+<td align="left">GLMs, negative-binomial, hurdle, two-part, multinomial,
+and common-slope or partial ordinal models. <a href="large-data-fastglm.html">Streaming computation</a>
 </td>
 </tr>
 <tr class="even">
@@ -376,8 +405,7 @@ requirements. <a href="benchmarks-fastglm.html">Benchmark examples</a>
 examine speed together with numerical agreement.</p>
 <p>The remaining sections demonstrate the shared workflow with a Poisson
 model: <a href="#specifying-the-mean-model">specify the mean</a>, <a href="#choosing-a-decomposition">choose a numerical decomposition and
-assess convergence</a>, <a href="#inference-and-population-averages">quantify uncertainty</a>, and
-<a href="#repeated-outcomes-on-a-shared-design">reuse a design</a>.
+assess convergence</a>, <a href="#inference-and-population-averages">quantify uncertainty</a>, <a href="#comparing-models">compare nested models</a>, and <a href="#repeated-outcomes-on-a-shared-design">reuse a design</a>.
 Generalized linear model fitting uses iteratively reweighted least
 squares, which updates coefficients through a sequence of weighted
 regressions.</p>
@@ -405,8 +433,8 @@ logarithm enters the linear predictor with coefficient one.</p>
 <span><span class="co">#&gt; Generalized linear model</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Call:</span></span>
-<span><span class="co">#&gt; fastglm::fastglm(data = d, family = poisson(), method = "auto", </span></span>
-<span><span class="co">#&gt;     formula = y ~ x + group + offset(log(exposure)))</span></span>
+<span><span class="co">#&gt; fastglm(formula = y ~ x + group + offset(log(exposure)), data = d, </span></span>
+<span><span class="co">#&gt;     family = poisson(), method = "auto")</span></span>
 <span><span class="co">#&gt; Family: poisson (log link)</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Coefficients:</span></span>
@@ -538,6 +566,7 @@ require that all coefficient effects can be distinguished.</p>
 <span><span class="co">#&gt; Convergence: converged (5 iterations)</span></span>
 <span><span class="co">#&gt; Solver: Cholesky (LLT)</span></span>
 <span><span class="co">#&gt; Estimable coefficients (rank): 5</span></span>
+<span><span class="co">#&gt; Threads: 7</span></span>
 <span><span class="co">#&gt; Boundary flag: no</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt;                        Check     Value</span></span>
@@ -735,6 +764,189 @@ an unavailable test with an explanation.</p>
 </div>
 </div>
 <div class="section level2">
+<h2 id="comparing-models">Comparing models<a class="anchor" aria-label="anchor" href="#comparing-models"></a>
+</h2>
+<p><code>anova(m0, m1, ...)</code> compares nested models fitted to the
+same data. With
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ℓ</mi><annotation encoding="application/x-tex">\ell</annotation></semantics></math>
+the maximized log likelihood, the statistic for a smaller model
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>m</mi><mn>0</mn></msub><annotation encoding="application/x-tex">m_0</annotation></semantics></math>
+within a larger model
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>m</mi><mn>1</mn></msub><annotation encoding="application/x-tex">m_1</annotation></semantics></math>
+is
+<math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Λ</mi><mo>=</mo><mn>2</mn><mo stretchy="false" form="prefix">{</mo><mi>ℓ</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>m</mi><mn>1</mn></msub><mo stretchy="false" form="postfix">)</mo><mo>−</mo><mi>ℓ</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>m</mi><mn>0</mn></msub><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">}</mo><mo>,</mo></mrow><annotation encoding="application/x-tex">
+\Lambda=2\{\ell(m_1)-\ell(m_0)\},
+</annotation></semantics></math> referred to a chi-square distribution
+whose degrees of freedom are the difference in the number of estimated
+parameters. That number is the <code>df</code> attribute of
+<code><a href="https://rdrr.io/r/stats/logLik.html" class="external-link">logLik()</a></code>: coefficients, cutpoints of ordinal models, the
+negative-binomial
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>θ</mi><annotation encoding="application/x-tex">\theta</annotation></semantics></math>,
+and a dispersion estimated by maximum likelihood. For GLMs whose
+dispersion is estimated by moments (Gaussian, Gamma, inverse Gaussian,
+and quasi families), the default is the F test of
+<code>anova.glm()</code>. The same methods apply to every model class,
+including streamed and <code>bigmemory</code> fits.</p>
+<p>A p-value requires that the models describe the same observations.
+Before computing one, <code><a href="https://rdrr.io/r/stats/anova.html" class="external-link">anova()</a></code> checks that the models have
+the same number of observations, sum of prior weights, response, and
+offsets, and the same family and link, apart from the pairs described
+below. It also checks that the smaller model is nested in the larger
+one: for fits held in memory, each column of the smaller design must lie
+in the column space of the larger design, so <code>y~poly(x,2)</code> is
+recognized as nested in <code>y~poly(x,3)</code>. A failed check is an
+error. When nesting can only be judged by coefficient names, as for
+streamed fits, a warning says so. <code><a href="../reference/anova.fastglm.html">?anova.fastglm</a></code> lists the
+checks.</p>
+<p>The example below uses a count outcome with more variation than the
+Poisson model allows. Calls with only formula <code><a href="../reference/fastglm.html">fastglm()</a></code>
+fits go to <code><a href="https://rdrr.io/r/stats/anova.glm.html" class="external-link">stats::anova.glm()</a></code> unchanged.</p>
+<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">150</span><span class="op">)</span></span>
+<span><span class="va">d</span><span class="op">$</span><span class="va">visits</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/NegBinomial.html" class="external-link">rnbinom</a></span><span class="op">(</span><span class="fl">500</span>, mu<span class="op">=</span><span class="va">d</span><span class="op">$</span><span class="va">exposure</span><span class="op">*</span><span class="fu"><a href="https://rdrr.io/r/base/Log.html" class="external-link">exp</a></span><span class="op">(</span><span class="fl">.2</span><span class="op">+</span><span class="fl">.4</span><span class="op">*</span><span class="va">d</span><span class="op">$</span><span class="va">x</span><span class="op">)</span>, size<span class="op">=</span><span class="fl">1.5</span><span class="op">)</span></span>
+<span><span class="va">pois0</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm.html">fastglm</a></span><span class="op">(</span><span class="va">visits</span><span class="op">~</span><span class="va">x</span><span class="op">+</span><span class="fu"><a href="https://rdrr.io/r/stats/offset.html" class="external-link">offset</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/Log.html" class="external-link">log</a></span><span class="op">(</span><span class="va">exposure</span><span class="op">)</span><span class="op">)</span>, data<span class="op">=</span><span class="va">d</span>, family<span class="op">=</span><span class="fu"><a href="https://rdrr.io/r/stats/family.html" class="external-link">poisson</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">pois1</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/update.html" class="external-link">update</a></span><span class="op">(</span><span class="va">pois0</span>, <span class="va">.</span><span class="op">~</span><span class="va">.</span><span class="op">+</span><span class="va">group</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/stats/anova.html" class="external-link">anova</a></span><span class="op">(</span><span class="va">pois0</span>, <span class="va">pois1</span>, test<span class="op">=</span><span class="st">"Chisq"</span><span class="op">)</span></span>
+<span><span class="co">#&gt; Analysis of Deviance Table</span></span>
+<span><span class="co">#&gt; </span></span>
+<span><span class="co">#&gt; Model 1: visits ~ x + offset(log(exposure))</span></span>
+<span><span class="co">#&gt; Model 2: visits ~ x + group + offset(log(exposure))</span></span>
+<span><span class="co">#&gt;   Resid. Df Resid. Dev Df Deviance Pr(&gt;Chi)  </span></span>
+<span><span class="co">#&gt; 1       498     1107.7                       </span></span>
+<span><span class="co">#&gt; 2       495     1096.6  3   11.146  0.01096 *</span></span>
+<span><span class="co">#&gt; ---</span></span>
+<span><span class="co">#&gt; Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</span></span></code></pre></div>
+<p>The Poisson model is the negative-binomial model with
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi>/</mi><mi>θ</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">1/\theta=0</annotation></semantics></math>,
+a value on the boundary of the parameter space. Under the Poisson model,
+the large-sample distribution of
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi mathvariant="normal">Λ</mi><annotation encoding="application/x-tex">\Lambda</annotation></semantics></math>
+for the same mean model is not chi-square with one degree of freedom but
+an equal mixture of a point mass at zero and a chi-square with one
+degree of freedom, so the p-value is half the usual one. When the
+negative-binomial model also adds
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>r</mi><annotation encoding="application/x-tex">r</annotation></semantics></math>
+mean parameters, the reference distribution is the equal mixture of
+chi-square distributions with
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>r</mi><annotation encoding="application/x-tex">r</annotation></semantics></math>
+and
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>r</mi><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">r+1</annotation></semantics></math>
+degrees of freedom, and the p-value is
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mstyle displaystyle="false"><mfrac><mn>1</mn><mn>2</mn></mfrac></mstyle><mi>P</mi><mo stretchy="false" form="prefix">(</mo><msubsup><mi>χ</mi><mi>r</mi><mn>2</mn></msubsup><mo>&gt;</mo><mi mathvariant="normal">Λ</mi><mo stretchy="false" form="postfix">)</mo><mo>+</mo><mstyle displaystyle="false"><mfrac><mn>1</mn><mn>2</mn></mfrac></mstyle><mi>P</mi><mo stretchy="false" form="prefix">(</mo><msubsup><mi>χ</mi><mrow><mi>r</mi><mo>+</mo><mn>1</mn></mrow><mn>2</mn></msubsup><mo>&gt;</mo><mi mathvariant="normal">Λ</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">\tfrac12 P(\chi^2_r&gt;\Lambda)+\tfrac12 P(\chi^2_{r+1}&gt;\Lambda)</annotation></semantics></math>.
+The printed table states which reference it used.</p>
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">nb1</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm_nb.html">fastglm_nb</a></span><span class="op">(</span><span class="va">visits</span><span class="op">~</span><span class="va">x</span><span class="op">+</span><span class="va">group</span><span class="op">+</span><span class="fu"><a href="https://rdrr.io/r/stats/offset.html" class="external-link">offset</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/Log.html" class="external-link">log</a></span><span class="op">(</span><span class="va">exposure</span><span class="op">)</span><span class="op">)</span>, data<span class="op">=</span><span class="va">d</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/stats/anova.html" class="external-link">anova</a></span><span class="op">(</span><span class="va">pois1</span>, <span class="va">nb1</span><span class="op">)</span></span>
+<span><span class="co">#&gt; Likelihood ratio test</span></span>
+<span><span class="co">#&gt; </span></span>
+<span><span class="co">#&gt; Model 1: visits ~ x + group + offset(log(exposure)) (poisson GLM)</span></span>
+<span><span class="co">#&gt; Model 2: visits ~ x + group + offset(log(exposure)) (negative binomial)</span></span>
+<span><span class="co">#&gt; </span></span>
+<span><span class="co">#&gt; Note: model 2 against model 1 is a negative binomial model against a Poisson model with r = 0 additional</span></span>
+<span><span class="co">#&gt; mean parameters. The Poisson limit (1/theta = 0) is on the boundary of the parameter space, so the p-value uses</span></span>
+<span><span class="co">#&gt; the 50:50 mixture of chi-square(0) and chi-square(1) (half the chi-square(1) p-value).</span></span>
+<span><span class="co">#&gt;   #Df  LogLik Df  Chisq Pr(&gt;Chisq)    </span></span>
+<span><span class="co">#&gt; 1   5 -950.79                         </span></span>
+<span><span class="co">#&gt; 2   6 -834.49  1 232.59  &lt; 2.2e-16 ***</span></span>
+<span><span class="co">#&gt; ---</span></span>
+<span><span class="co">#&gt; Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</span></span></code></pre></div>
+<p><code><a href="https://rdrr.io/r/stats/add1.html" class="external-link">drop1()</a></code> refits the model without each term and compares
+each refit with the full model, respecting marginality as
+<code><a href="https://rdrr.io/r/stats/add1.html" class="external-link">stats::drop1()</a></code> does; <code><a href="https://rdrr.io/r/stats/anova.html" class="external-link">anova()</a></code> of a single model
+gives the table of terms added in sequence. For negative-binomial fits,
+<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>θ</mi><annotation encoding="application/x-tex">\theta</annotation></semantics></math>
+is held at the full model’s estimate in each refit, as for a
+<code><a href="https://rdrr.io/pkg/MASS/man/glm.nb.html" class="external-link">MASS::glm.nb()</a></code> fit. <code><a href="https://rdrr.io/r/stats/extractAIC.html" class="external-link">extractAIC()</a></code> methods let
+<code><a href="https://recipes.tidymodels.org/reference/step.html" class="external-link">step()</a></code> and <code><a href="https://rdrr.io/pkg/MASS/man/stepAIC.html" class="external-link">MASS::stepAIC()</a></code> select terms by
+AIC. The example calls <code><a href="https://rdrr.io/r/stats/step.html" class="external-link">stats::step()</a></code>, since the recipes
+package also exports a function named <code><a href="https://recipes.tidymodels.org/reference/step.html" class="external-link">step()</a></code> that masks it
+when recipes is attached.</p>
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/stats/add1.html" class="external-link">drop1</a></span><span class="op">(</span><span class="va">nb1</span>, test<span class="op">=</span><span class="st">"LRT"</span><span class="op">)</span></span>
+<span><span class="co">#&gt; Single term deletions</span></span>
+<span><span class="co">#&gt; </span></span>
+<span><span class="co">#&gt; Model:</span></span>
+<span><span class="co">#&gt; visits ~ x + group + offset(log(exposure))</span></span>
+<span><span class="co">#&gt; </span></span>
+<span><span class="co">#&gt; Theta is held at the full model's estimate (1.21075) in every refit, as drop1() of a MASS::glm.nb() fit;</span></span>
+<span><span class="co">#&gt; AIC counts the coefficients only (as MASS's extractAIC()), 2 less than AIC().</span></span>
+<span><span class="co">#&gt;        Df Deviance    AIC   LRT Pr(&gt;Chi)    </span></span>
+<span><span class="co">#&gt; &lt;none&gt;      519.25 1679.0                   </span></span>
+<span><span class="co">#&gt; x       1   590.31 1748.0 71.06   &lt;2e-16 ***</span></span>
+<span><span class="co">#&gt; group   3   522.98 1676.7  3.73   0.2921    </span></span>
+<span><span class="co">#&gt; ---</span></span>
+<span><span class="co">#&gt; Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</span></span>
+<span><span class="fu">stats</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/r/stats/step.html" class="external-link">step</a></span><span class="op">(</span><span class="va">nb1</span>, trace<span class="op">=</span><span class="fl">0</span><span class="op">)</span><span class="op">$</span><span class="va">call</span></span>
+<span><span class="co">#&gt; fastglm_nb(x = visits ~ x + offset(log(exposure)), data = d)</span></span></code></pre></div>
+<p>Zero-inflated, hurdle, and two-part models have two linear
+predictors. Their <code><a href="https://rdrr.io/r/stats/add1.html" class="external-link">drop1()</a></code> table has one row per term in
+each part, and each refit removes the term from that part only. A
+sequential <code><a href="https://rdrr.io/r/stats/anova.html" class="external-link">anova()</a></code> table is not given for these models,
+since the order in which terms enter has no clear meaning across
+parts.</p>
+<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">zinb</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm_zi.html">fastglm_zi</a></span><span class="op">(</span><span class="va">visits</span><span class="op">~</span><span class="va">x</span><span class="op">+</span><span class="va">group</span><span class="op">+</span><span class="fu"><a href="https://rdrr.io/r/stats/offset.html" class="external-link">offset</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/Log.html" class="external-link">log</a></span><span class="op">(</span><span class="va">exposure</span><span class="op">)</span><span class="op">)</span><span class="op">|</span><span class="va">x</span>, data<span class="op">=</span><span class="va">d</span>,</span>
+<span>                   dist<span class="op">=</span><span class="st">"negbin"</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/stats/add1.html" class="external-link">drop1</a></span><span class="op">(</span><span class="va">zinb</span>, test<span class="op">=</span><span class="st">"LRT"</span><span class="op">)</span></span>
+<span><span class="co">#&gt; Single term deletions</span></span>
+<span><span class="co">#&gt; </span></span>
+<span><span class="co">#&gt; Model:</span></span>
+<span><span class="co">#&gt; visits ~ x + group + offset(log(exposure)) | x</span></span>
+<span><span class="co">#&gt;              Df    AIC    LRT  Pr(&gt;Chi)    </span></span>
+<span><span class="co">#&gt; &lt;none&gt;          1684.3                     </span></span>
+<span><span class="co">#&gt; count: x      1 1727.6 45.297 1.693e-11 ***</span></span>
+<span><span class="co">#&gt; count: group  3 1682.2  3.907    0.2716    </span></span>
+<span><span class="co">#&gt; zero: x       1 1683.0  0.682    0.4090    </span></span>
+<span><span class="co">#&gt; ---</span></span>
+<span><span class="co">#&gt; Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1</span></span></code></pre></div>
+<p>A zero-inflated model is not compared with a model without zero
+inflation by a likelihood-ratio test. The inflation probability of the
+smaller model is on the boundary of its space, and the usual nesting
+argument does not apply, so <code><a href="https://rdrr.io/r/stats/anova.html" class="external-link">anova()</a></code> stops with an error and
+the models can be compared by AIC instead:</p>
+<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/stats/anova.html" class="external-link">anova</a></span><span class="op">(</span><span class="va">nb1</span>, <span class="va">zinb</span><span class="op">)</span></span>
+<span><span class="co">#&gt; <span style="color: #BBBB00; font-weight: bold;">Error</span><span style="font-weight: bold;">:</span></span></span>
+<span><span class="co">#&gt; <span style="color: #BBBB00;">!</span> 'zinb' is zero-inflated and 'nb1' is not: the inflation probability is on the boundary of its space and the models are not nested in the usual sense, so no likelihood ratio test is given; compare them with AIC()</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/stats/AIC.html" class="external-link">AIC</a></span><span class="op">(</span><span class="va">nb1</span>, <span class="va">zinb</span><span class="op">)</span></span>
+<span><span class="co">#&gt;      df      AIC</span></span>
+<span><span class="co">#&gt; nb1   6 1680.988</span></span>
+<span><span class="co">#&gt; zinb  8 1684.306</span></span></code></pre></div>
+<p>Bias-reduced fits maximize a penalized likelihood. For binomial-logit
+fits held in memory with a dense design, <code><a href="https://rdrr.io/r/stats/anova.html" class="external-link">anova()</a></code> and
+<code><a href="https://rdrr.io/r/stats/add1.html" class="external-link">drop1()</a></code> give the penalized likelihood-ratio test: the
+larger model is refitted with the coefficients absent from the smaller
+model fixed at zero, under the larger model’s penalty, as
+<code><a href="../reference/fastglm_profile_test.html">fastglm_profile_test()</a></code> does. This is not twice the
+difference of the two penalized log likelihoods. A bias-reduced fit is
+never compared with a maximum-likelihood fit.</p>
+<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">43</span><span class="op">)</span></span>
+<span><span class="va">d</span><span class="op">$</span><span class="va">event</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/Binomial.html" class="external-link">rbinom</a></span><span class="op">(</span><span class="fl">500</span>, <span class="fl">1</span>, <span class="fu"><a href="https://rdrr.io/r/stats/Logistic.html" class="external-link">plogis</a></span><span class="op">(</span><span class="op">-</span><span class="fl">2.5</span><span class="op">+</span><span class="fl">.8</span><span class="op">*</span><span class="va">d</span><span class="op">$</span><span class="va">x</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">firth0</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm.html">fastglm</a></span><span class="op">(</span><span class="va">event</span><span class="op">~</span><span class="va">x</span>, data<span class="op">=</span><span class="va">d</span>, family<span class="op">=</span><span class="fu"><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial</a></span><span class="op">(</span><span class="op">)</span>, firth<span class="op">=</span><span class="cn">TRUE</span><span class="op">)</span></span>
+<span><span class="va">firth1</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm.html">fastglm</a></span><span class="op">(</span><span class="va">event</span><span class="op">~</span><span class="va">x</span><span class="op">+</span><span class="va">group</span>, data<span class="op">=</span><span class="va">d</span>, family<span class="op">=</span><span class="fu"><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial</a></span><span class="op">(</span><span class="op">)</span>, firth<span class="op">=</span><span class="cn">TRUE</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/stats/anova.html" class="external-link">anova</a></span><span class="op">(</span><span class="va">firth0</span>, <span class="va">firth1</span><span class="op">)</span></span>
+<span><span class="co">#&gt; Penalized likelihood ratio test (Firth)</span></span>
+<span><span class="co">#&gt; </span></span>
+<span><span class="co">#&gt; Model 1: event ~ x</span></span>
+<span><span class="co">#&gt; Model 2: event ~ x + group</span></span>
+<span><span class="co">#&gt; </span></span>
+<span><span class="co">#&gt; Each statistic is the penalized likelihood ratio of a model against the next larger one,</span></span>
+<span><span class="co">#&gt; with the absent coefficients set to zero under the larger model's penalty (fastglm_profile_test()).</span></span>
+<span><span class="co">#&gt; It is not twice the difference of the penalized log likelihoods shown.</span></span>
+<span><span class="co">#&gt;   #Df Penalized LogLik Df  Chisq Pr(&gt;Chisq)</span></span>
+<span><span class="co">#&gt; 1   2          -170.46                     </span></span>
+<span><span class="co">#&gt; 2   5          -166.74  3 1.1515     0.7647</span></span>
+<span><span class="va">ml1</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm.html">fastglm</a></span><span class="op">(</span><span class="va">event</span><span class="op">~</span><span class="va">x</span><span class="op">+</span><span class="va">group</span>, data<span class="op">=</span><span class="va">d</span>, family<span class="op">=</span><span class="fu"><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/stats/anova.html" class="external-link">anova</a></span><span class="op">(</span><span class="va">firth0</span>, <span class="va">ml1</span><span class="op">)</span></span>
+<span><span class="co">#&gt; <span style="color: #BBBB00; font-weight: bold;">Error</span><span style="font-weight: bold;">:</span></span></span>
+<span><span class="co">#&gt; <span style="color: #BBBB00;">!</span> 'firth0' is a bias-reduced (Firth) fit and 'ml1' a maximum likelihood fit; a penalized and an unpenalized likelihood cannot be compared</span></span></code></pre></div>
+<p>A robust or clustered covariance does not change a likelihood-ratio
+test. To compare models under such a covariance,
+<code><a href="../reference/fastglm_wald_test.html">fastglm_wald_test()</a></code> with <code>vcov.</code> tests the
+omitted coefficients directly, as in the <a href="#joint-coefficient-tests">joint tests</a> above.</p>
+</div>
+<div class="section level2">
 <h2 id="repeated-outcomes-on-a-shared-design">Repeated outcomes on a shared design<a class="anchor" aria-label="anchor" href="#repeated-outcomes-on-a-shared-design"></a>
 </h2>
 <p>Repeated outcome analyses often use the same predictors and weights.
@@ -747,7 +959,7 @@ illustrated below. For models whose fitting weights change with the
 response and fitted mean, the preceding fit can still provide useful
 starting coefficients. Reusing those starting coefficients is called a
 warm start.</p>
-<div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">X</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/model.matrix.html" class="external-link">model.matrix</a></span><span class="op">(</span><span class="op">~</span><span class="va">x</span><span class="op">+</span><span class="va">group</span>, <span class="va">d</span><span class="op">)</span></span>
 <span><span class="va">Y</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/cbind.html" class="external-link">cbind</a></span><span class="op">(</span>outcome1<span class="op">=</span><span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">nrow</a></span><span class="op">(</span><span class="va">d</span><span class="op">)</span><span class="op">)</span><span class="op">+</span><span class="fl">.4</span><span class="op">*</span><span class="va">d</span><span class="op">$</span><span class="va">x</span>,</span>
 <span>           outcome2<span class="op">=</span><span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">nrow</a></span><span class="op">(</span><span class="va">d</span><span class="op">)</span><span class="op">)</span><span class="op">-</span><span class="fl">.2</span><span class="op">*</span><span class="va">d</span><span class="op">$</span><span class="va">x</span><span class="op">)</span></span>
@@ -766,7 +978,7 @@ and explicit Cholesky method <code>"llt"</code> reuse the common matrix
 decomposition and row-influence calculations across responses.
 Dispersion and response-dependent coefficient adjustments are still
 estimated separately for each outcome.</p>
-<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">148</span><span class="op">)</span></span>
 <span><span class="va">mu1</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/Log.html" class="external-link">exp</a></span><span class="op">(</span><span class="fl">.2</span><span class="op">+</span><span class="fl">.3</span><span class="op">*</span><span class="va">d</span><span class="op">$</span><span class="va">x</span><span class="op">)</span></span>
 <span><span class="va">mu2</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/Log.html" class="external-link">exp</a></span><span class="op">(</span><span class="fl">.5</span><span class="op">-</span><span class="fl">.2</span><span class="op">*</span><span class="va">d</span><span class="op">$</span><span class="va">x</span><span class="op">)</span></span>
@@ -802,7 +1014,7 @@ retaining the full covariance; it does not avoid computing that
 covariance. <code>retain.data=FALSE</code> omits the design and response
 from the returned object. Subsequent procedures that require omitted
 information must be supplied with new data or require a refit.</p>
-<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">compact</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/fastglm.html">fastglm</a></span><span class="op">(</span><span class="va">X</span>, <span class="va">d</span><span class="op">$</span><span class="va">y</span>, <span class="fu"><a href="https://rdrr.io/r/stats/family.html" class="external-link">poisson</a></span><span class="op">(</span><span class="op">)</span>, method<span class="op">=</span><span class="st">"auto"</span>,</span>
 <span>                   inference<span class="op">=</span><span class="st">"none"</span>, retain.data<span class="op">=</span><span class="cn">FALSE</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef</a></span><span class="op">(</span><span class="va">compact</span><span class="op">)</span></span>

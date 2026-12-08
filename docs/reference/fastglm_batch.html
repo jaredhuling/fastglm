@@ -24,7 +24,7 @@ Independent fits can run in separate R processes."><!-- mathjax --><script src="
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">fastglm</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.3</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.5</span>
       </span>
     </div>
 
@@ -60,10 +60,18 @@ Independent fits can run in separate R processes."><!-- mathjax --><script src="
     <li>
       <a href="../articles/ordinal-fastglm.html">Ordered outcomes and cumulative-link models with fastglm</a>
     </li>
+    <li>
+      <a href="../articles/multinom-fastglm.html">Multinomial logit models with fastglm</a>
+    </li>
     <li class="divider">
     <li class="dropdown-header">Large data</li>
     <li>
       <a href="../articles/large-data-fastglm.html">Large-data estimation and inference with fastglm</a>
+    </li>
+    <li class="divider">
+    <li class="dropdown-header">Other packages</li>
+    <li>
+      <a href="../articles/ecosystem-fastglm.html">Using fastglm with emmeans, broom, and tidymodels</a>
     </li>
     <li class="divider">
     <li class="dropdown-header">Performance and stability</li>
@@ -71,10 +79,7 @@ Independent fits can run in separate R processes."><!-- mathjax --><script src="
       <a href="../articles/benchmarks-fastglm.html">Benchmark Study for 'fastglm'</a>
     </li>
     <li>
-      <a href="../articles/nb-convergence-fastglm.html">Negative Binomial Convergence: fastglm vs MASS</a>
-    </li>
-    <li>
-      <a href="../articles/nb-stability-fastglm.html">Negative Binomial Stability Benchmark: fastglm vs MASS</a>
+      <a href="../articles/stability-fastglm.html">Numerical stability of fastglm</a>
     </li>
   </ul></li>
 <li>
@@ -125,7 +130,12 @@ Independent fits can run in separate R processes.</p>
 <span>  workers <span class="op">=</span> <span class="fl">1L</span>,</span>
 <span>  inference <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"full"</span>, <span class="st">"diagonal"</span>, <span class="st">"none"</span><span class="op">)</span>,</span>
 <span>  retain.data <span class="op">=</span> <span class="cn">TRUE</span>,</span>
-<span>  firth <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  firth <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  model <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"glm"</span>, <span class="st">"negbin"</span>, <span class="st">"truncated"</span>, <span class="st">"hurdle"</span>, <span class="st">"zeroinfl"</span>, <span class="st">"twopart"</span><span class="op">)</span>,</span>
+<span>  z <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  dist <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"negbin"</span>, <span class="st">"poisson"</span><span class="op">)</span>,</span>
+<span>  link <span class="op">=</span> <span class="st">"logit"</span>,</span>
+<span>  threads <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -172,12 +182,55 @@ standard errors, and `"none"` omits inference from the result.</p></dd>
 
 <dt id="arg-firth">firth<a class="anchor" aria-label="anchor" href="#arg-firth"></a></dt>
 <dd><p>apply mean bias reduction; `NULL` uses the prepared design's
-default, or `FALSE` for a matrix supplied directly.</p></dd>
+default, or `FALSE` for a matrix supplied directly. For count models it is
+available for `model = "twopart"` only.</p></dd>
+
+
+<dt id="arg-model">model<a class="anchor" aria-label="anchor" href="#arg-model"></a></dt>
+<dd><p>the model fitted to each response: a GLM with `family`
+(default), or a negative binomial ([fastglm_nb()]), zero-truncated
+([fastglm_truncated()]), hurdle ([fastglm_hurdle()]), zero-inflated
+([fastglm_zi()]), or two-part ([fastglm_twopart()]) model. `design` then
+gives the count (or positive-outcome) predictors, which may be dense,
+sparse, or a file-backed `big.matrix`.</p></dd>
+
+
+<dt id="arg-z">z<a class="anchor" aria-label="anchor" href="#arg-z"></a></dt>
+<dd><p>for hurdle, zero-inflated, and two-part models, the design of the
+binary or inflation part: a matrix or an object from [fastglm_prepare()];
+defaults to `design`. Its offset is the binary-part offset.</p></dd>
+
+
+<dt id="arg-dist">dist<a class="anchor" aria-label="anchor" href="#arg-dist"></a></dt>
+<dd><p>count distribution for truncated, hurdle, and zero-inflated
+models: `"negbin"` or `"poisson"`.</p></dd>
+
+
+<dt id="arg-link">link<a class="anchor" aria-label="anchor" href="#arg-link"></a></dt>
+<dd><p>link of the binary or inflation part of two-component models.</p></dd>
+
+
+<dt id="arg-threads">threads<a class="anchor" aria-label="anchor" href="#arg-threads"></a></dt>
+<dd><p>the number of threads for the compiled computations of each
+fit when `workers = 1`, or `NULL` (default) for the session setting of
+[fastglm_threads()]. With `workers &gt; 1`, each worker process fits with
+one thread, so that the processes together use no more cores than
+requested; the setting of the calling session is not changed. Results
+are identical for every number of threads.</p></dd>
 
 </dl></div>
     <div id="value">
     <h2>Value</h2>
     <p>A named list of fitted models.</p>
+    </div>
+    <div id="details">
+    <h2>Details</h2>
+    <p>For count models, `offset` applies to the count (or positive)
+  part, `inference` must be `"full"`, `method` and `retain.data` apply only
+  to GLMs, and `warm.start` starts each negative binomial fit from the
+  preceding converged coefficients. A prepared formula design (and
+  prepared `z`) is recorded on each fit, so predictions can use new data
+  frames.</p>
     </div>
 
   </div>

@@ -22,7 +22,7 @@ row blocks, without loading the full design into a dense matrix."><!-- mathjax -
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">fastglm</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.3</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.5</span>
       </span>
     </div>
 
@@ -58,10 +58,18 @@ row blocks, without loading the full design into a dense matrix."><!-- mathjax -
     <li>
       <a href="../articles/ordinal-fastglm.html">Ordered outcomes and cumulative-link models with fastglm</a>
     </li>
+    <li>
+      <a href="../articles/multinom-fastglm.html">Multinomial logit models with fastglm</a>
+    </li>
     <li class="divider">
     <li class="dropdown-header">Large data</li>
     <li>
       <a href="../articles/large-data-fastglm.html">Large-data estimation and inference with fastglm</a>
+    </li>
+    <li class="divider">
+    <li class="dropdown-header">Other packages</li>
+    <li>
+      <a href="../articles/ecosystem-fastglm.html">Using fastglm with emmeans, broom, and tidymodels</a>
     </li>
     <li class="divider">
     <li class="dropdown-header">Performance and stability</li>
@@ -69,10 +77,7 @@ row blocks, without loading the full design into a dense matrix."><!-- mathjax -
       <a href="../articles/benchmarks-fastglm.html">Benchmark Study for 'fastglm'</a>
     </li>
     <li>
-      <a href="../articles/nb-convergence-fastglm.html">Negative Binomial Convergence: fastglm vs MASS</a>
-    </li>
-    <li>
-      <a href="../articles/nb-stability-fastglm.html">Negative Binomial Stability Benchmark: fastglm vs MASS</a>
+      <a href="../articles/stability-fastglm.html">Numerical stability of fastglm</a>
     </li>
   </ul></li>
 <li>
@@ -123,7 +128,15 @@ row blocks, without loading the full design into a dense matrix.</p>
 <span>  outer.tol <span class="op">=</span> <span class="fl">1e-07</span>,</span>
 <span>  theta.tol <span class="op">=</span> <span class="fl">1e-08</span>,</span>
 <span>  theta.maxit <span class="op">=</span> <span class="fl">100L</span>,</span>
-<span>  block.size <span class="op">=</span> <span class="fl">8192L</span></span>
+<span>  block.size <span class="op">=</span> <span class="fl">8192L</span>,</span>
+<span>  poisson.limit <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  threads <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  trace <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  data <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  <span class="va">subset</span>,</span>
+<span>  <span class="va">na.action</span>,</span>
+<span>  contrasts <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  formula <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -132,20 +145,26 @@ row blocks, without loading the full design into a dense matrix.</p>
 
 
 <dl><dt id="arg-x">x<a class="anchor" aria-label="anchor" href="#arg-x"></a></dt>
-<dd><p>numeric matrix, `dgCMatrix`, or [fastglm_source()] supplying rows
-on demand. A source must supply its own responses, weights, and offsets.</p></dd>
+<dd><p>a model formula, numeric matrix, `dgCMatrix`, file-backed
+`big.matrix` (read in row blocks), or [fastglm_source()]
+supplying rows on demand. A source must supply its own responses,
+weights, and offsets.</p></dd>
 
 
 <dt id="arg-y">y<a class="anchor" aria-label="anchor" href="#arg-y"></a></dt>
-<dd><p>non-negative integer response vector; omitted for a data source.</p></dd>
+<dd><p>non-negative integer response vector; omitted for a formula or a
+data source.</p></dd>
 
 
 <dt id="arg-weights">weights<a class="anchor" aria-label="anchor" href="#arg-weights"></a></dt>
-<dd><p>optional prior weights vector of length `length(y)`.</p></dd>
+<dd><p>optional prior weights: a vector of length `length(y)`, or
+for a formula, a variable in `data`.</p></dd>
 
 
 <dt id="arg-offset">offset<a class="anchor" aria-label="anchor" href="#arg-offset"></a></dt>
-<dd><p>optional offset vector of length `length(y)`.</p></dd>
+<dd><p>optional offset: a vector of length `length(y)`, or for a
+formula, a variable in `data`. A formula may also contain `offset()`
+terms.</p></dd>
 
 
 <dt id="arg-start">start<a class="anchor" aria-label="anchor" href="#arg-start"></a></dt>
@@ -179,8 +198,13 @@ fitting the Poisson mean model.</p></dd>
 
 
 <dt id="arg-outer-tol">outer.tol<a class="anchor" aria-label="anchor" href="#arg-outer-tol"></a></dt>
-<dd><p>convergence tolerance for the outer loop on the
-sup-norm of the beta update plus the relative change in `theta`.</p></dd>
+<dd><p>convergence tolerance for the outer loop. The loop stops
+when the joint Fisher decrement at the current coefficients and `theta`
+(the deviance decrease predicted by one more scoring step in both) is
+below `outer.tol` times `0.1 + |deviance|`. Because the expected
+information between the coefficients and `theta` is zero, the decrement
+is the sum of the coefficient decrement and the `theta` decrement. The
+value is returned as `outer.decrement`.</p></dd>
 
 
 <dt id="arg-theta-tol">theta.tol<a class="anchor" aria-label="anchor" href="#arg-theta-tol"></a></dt>
@@ -195,15 +219,79 @@ sup-norm of the beta update plus the relative change in `theta`.</p></dd>
 <dd><p>maximum rows processed together for sparse-model size
 estimation and joint inference. A source determines its own block sizes.</p></dd>
 
+
+<dt id="arg-poisson-limit">poisson.limit<a class="anchor" aria-label="anchor" href="#arg-poisson-limit"></a></dt>
+<dd><p>whether to compare the fit with its `theta = Inf`
+limit, the Poisson model (see Details).</p></dd>
+
+
+<dt id="arg-threads">threads<a class="anchor" aria-label="anchor" href="#arg-threads"></a></dt>
+<dd><p>the number of threads for the compiled computations of this
+fit, including its pilot, Poisson-limit, and covariance passes, or `NULL`
+(default) for the session setting of [fastglm_threads()]. Results are
+identical for every number of threads.</p></dd>
+
+
+<dt id="arg-trace">trace<a class="anchor" aria-label="anchor" href="#arg-trace"></a></dt>
+<dd><p>`TRUE` to print one line per outer (coefficient and theta)
+iteration (the iteration, the passes over the data so far, the log
+likelihood at the updated theta, the step halvings of the coefficient
+fit, and the elapsed seconds; the log likelihood takes one more pass
+over the data per iteration, made only when tracing),
+`FALSE` for none, or `NULL` (default) for `getOption("fastglm.trace")`,
+which defaults to `TRUE` for a [fastglm_source()] in an interactive
+session and `FALSE` otherwise.</p></dd>
+
+
+<dt id="arg-data-subset-na-action-contrasts">data, subset, na.action, contrasts<a class="anchor" aria-label="anchor" href="#arg-data-subset-na-action-contrasts"></a></dt>
+<dd><p>model-frame arguments used when `x`
+is a formula, as in [stats::glm()].</p></dd>
+
+
+<dt id="arg-formula">formula<a class="anchor" aria-label="anchor" href="#arg-formula"></a></dt>
+<dd><p>the model formula, as an alternative to giving it as `x`;
+when given, it is used in place of a formula `x`, and a
+[fastglm_source()] `x` is rebuilt with it (as [update()] of the source
+does). Calls written by [stats::step()] name the formula this way.</p></dd>
+
 </dl></div>
     <div id="value">
     <h2>Value</h2>
     <p>A list of class `c("fastglm_nb", "fastglm")` with the usual
-  fastglm components plus `theta`, `SE.theta`, `iter.theta`, and
-  `twologlik` (twice the maximized NB log-likelihood).
+  fastglm components plus `theta`, `SE.theta`, `iter.theta`,
+  `twologlik` (twice the maximized NB log-likelihood), and `threads` (the
+  thread setting of the fit).
   `SE.theta` uses the joint observed information for coefficients and theta.
   The default coefficient covariance retains the GLM expected-information
   convention; `vcov(fit, full=TRUE)` returns the joint observed covariance.</p>
+    </div>
+    <div id="details">
+    <h2>Details</h2>
+    <p>The fit alternates coefficient updates at fixed `theta` (iteratively
+reweighted least squares) with maximum likelihood updates of `theta` at
+fixed coefficients, and stops when the joint Fisher decrement is below
+`outer.tol` (see that argument).</p>
+<p>The parameter space includes `theta = Inf`, where the model is the Poisson
+model, and the profile likelihood of `theta` need not be unimodal: the
+alternation can stop at a finite local maximum while the likelihood is
+higher in the Poisson limit, or stop at the upper cap `theta = 1e8` short
+of that limit. With `poisson.limit = TRUE`, the Poisson fit is computed and
+compared. If its log likelihood is higher and the data show overdispersion
+at the Poisson fit (`sum(w * ((y - mu)^2 - y)) &gt; 0`, the sign of the
+derivative of the profile likelihood as `theta` grows without bound), the
+fit is restarted from the Poisson coefficients with the moment estimate of
+`theta` and kept if it improves on the Poisson likelihood. Otherwise the
+Poisson limit is returned: `theta = Inf`, the Poisson coefficients and
+covariance, the Poisson family, `SE.theta = NA`,
+`convergence.reason = "theta_infinite"`, and a warning.</p>
+<p>With `link = "sqrt"` or `"identity"` the optimum can lie on the boundary
+`eta = 0` of the valid region. The coefficient fits then use the boundary
+step described in [fastglm()] (Convergence and starting values), and a fit
+that converges there reports `convergence.reason = "converged_boundary"`
+with a warning that Wald inference is not reliable. If the Cholesky
+factorization of a dense design is ill-conditioned near the boundary, the
+fit is repeated with the QR decomposition; sparse designs have no such
+fallback.</p>
     </div>
 
     <div id="ref-examples">
@@ -217,9 +305,13 @@ estimation and joint inference. A source determines its own block sizes.</p></dd
 <span class="r-in"><span>  <span class="va">y</span>   <span class="op">&lt;-</span> <span class="fu">MASS</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/MASS/man/rnegbin.html" class="external-link">rnegbin</a></span><span class="op">(</span><span class="va">n</span>, mu <span class="op">=</span> <span class="va">mu</span>, theta <span class="op">=</span> <span class="fl">2</span><span class="op">)</span></span></span>
 <span class="r-in"><span>  <span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu">fastglm_nb</span><span class="op">(</span><span class="va">x</span>, <span class="va">y</span><span class="op">)</span></span></span>
 <span class="r-in"><span>  <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>theta <span class="op">=</span> <span class="va">fit</span><span class="op">$</span><span class="va">theta</span>, <span class="va">fit</span><span class="op">$</span><span class="va">coefficients</span><span class="op">)</span></span></span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span>  <span class="co"># Formula interface</span></span></span>
+<span class="r-in"><span>  <span class="va">d</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/data.frame.html" class="external-link">data.frame</a></span><span class="op">(</span>y <span class="op">=</span> <span class="va">y</span>, x1 <span class="op">=</span> <span class="va">x</span><span class="op">[</span>, <span class="fl">2</span><span class="op">]</span>, x2 <span class="op">=</span> <span class="va">x</span><span class="op">[</span>, <span class="fl">3</span><span class="op">]</span><span class="op">)</span></span></span>
+<span class="r-in"><span>  <span class="fu"><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef</a></span><span class="op">(</span><span class="fu">fastglm_nb</span><span class="op">(</span><span class="va">y</span> <span class="op">~</span> <span class="va">x1</span> <span class="op">+</span> <span class="va">x2</span>, data <span class="op">=</span> <span class="va">d</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="op">}</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>      theta         x1         x2         x3 </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  1.9625479  0.3059098  0.5879277 -0.1601587 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> (Intercept)          x1          x2 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   0.3059098   0.5879277  -0.1601587 </span>
 <span class="r-in"><span></span></span>
 </code></pre></div>
     </div>

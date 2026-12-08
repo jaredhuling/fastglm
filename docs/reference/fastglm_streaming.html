@@ -21,7 +21,7 @@ as the coefficient estimates are updated."><!-- mathjax --><script src="https://
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">fastglm</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.3</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.5</span>
       </span>
     </div>
 
@@ -57,10 +57,18 @@ as the coefficient estimates are updated."><!-- mathjax --><script src="https://
     <li>
       <a href="../articles/ordinal-fastglm.html">Ordered outcomes and cumulative-link models with fastglm</a>
     </li>
+    <li>
+      <a href="../articles/multinom-fastglm.html">Multinomial logit models with fastglm</a>
+    </li>
     <li class="divider">
     <li class="dropdown-header">Large data</li>
     <li>
       <a href="../articles/large-data-fastglm.html">Large-data estimation and inference with fastglm</a>
+    </li>
+    <li class="divider">
+    <li class="dropdown-header">Other packages</li>
+    <li>
+      <a href="../articles/ecosystem-fastglm.html">Using fastglm with emmeans, broom, and tidymodels</a>
     </li>
     <li class="divider">
     <li class="dropdown-header">Performance and stability</li>
@@ -68,10 +76,7 @@ as the coefficient estimates are updated."><!-- mathjax --><script src="https://
       <a href="../articles/benchmarks-fastglm.html">Benchmark Study for 'fastglm'</a>
     </li>
     <li>
-      <a href="../articles/nb-convergence-fastglm.html">Negative Binomial Convergence: fastglm vs MASS</a>
-    </li>
-    <li>
-      <a href="../articles/nb-stability-fastglm.html">Negative Binomial Stability Benchmark: fastglm vs MASS</a>
+      <a href="../articles/stability-fastglm.html">Numerical stability of fastglm</a>
     </li>
   </ul></li>
 <li>
@@ -114,7 +119,15 @@ as the coefficient estimates are updated.</p>
 <span>  method <span class="op">=</span> <span class="fl">2L</span>,</span>
 <span>  tol <span class="op">=</span> <span class="fl">1e-08</span>,</span>
 <span>  maxit <span class="op">=</span> <span class="fl">100L</span>,</span>
-<span>  firth <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span>  firth <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  covariance <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"estimate"</span>, <span class="st">"previous"</span><span class="op">)</span>,</span>
+<span>  y <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  weights <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  offset <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  block.size <span class="op">=</span> <span class="fl">100000L</span>,</span>
+<span>  threads <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  trace <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  formula <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -139,7 +152,13 @@ as the coefficient estimates are updated.</p>
 
 </dl><p>Every chunk must have the same number of columns, in the same order. The
 supplied function, called a callback, is called repeatedly during fitting.
-It must return the same rows and values each time a block is requested.</p></dd>
+It must return the same rows and values each time a block is requested.
+Alternatively, a <code><a href="fastglm_source.html">fastglm_source()</a></code>, or a design matrix (a numeric
+matrix, <code>dgCMatrix</code>, or file-backed <code>big.matrix</code>) with <code>y</code> and optional
+<code>weights</code> and <code>offset</code>; the matrix is then read in blocks of <code>block.size</code>
+rows. For a <code>big.matrix</code> this keeps memory use bounded by the block size,
+whereas <code><a href="fastglm.html">fastglm()</a></code> on a <code>big.matrix</code> is faster but holds several vectors
+of length n during the fit.</p></dd>
 
 
 <dt id="arg-n-chunks">n_chunks<a class="anchor" aria-label="anchor" href="#arg-n-chunks"></a></dt>
@@ -180,13 +199,60 @@ per positive-weight row, and dispersion stationarity where applicable.</p></dd>
 lagged leverages from the previous IRLS iteration. At convergence,
 the fit solves the same adjusted-score equations as the dense path.</p></dd>
 
+
+<dt id="arg-covariance">covariance<a class="anchor" aria-label="anchor" href="#arg-covariance"></a></dt>
+<dd><p>where the information matrix behind the standard errors
+is evaluated. <code>"estimate"</code> (default) evaluates it at the reported
+coefficients. <code>"previous"</code> uses the factorization from the final
+iteration, the convention of <code><a href="https://rdrr.io/r/stats/glm.html" class="external-link">stats::glm.fit()</a></code>, and changes standard
+errors by a relative amount of order 1e-6 at the default tolerance.
+For streamed fits both read the data the same number of times, because
+the information at the reported coefficients is accumulated in the pass
+that evaluates them. Coefficients agree to within the convergence
+tolerance. Bias-reduced fits (<code>firth = TRUE</code>) are not affected.</p></dd>
+
+
+<dt id="arg-y-weights-offset">y, weights, offset<a class="anchor" aria-label="anchor" href="#arg-y-weights-offset"></a></dt>
+<dd><p>response, prior weights, and offset when
+<code>chunk_callback</code> is a design matrix.</p></dd>
+
+
+<dt id="arg-block-size">block.size<a class="anchor" aria-label="anchor" href="#arg-block-size"></a></dt>
+<dd><p>number of rows read at a time from a design matrix.</p></dd>
+
+
+<dt id="arg-threads">threads<a class="anchor" aria-label="anchor" href="#arg-threads"></a></dt>
+<dd><p>the number of threads for the compiled computations within
+each block of observations, or <code>NULL</code> (default) for the session setting
+of <code><a href="fastglm_threads.html">fastglm_threads()</a></code>. Blocks are still read one at a time. Results are
+identical for every number of threads.</p></dd>
+
+
+<dt id="arg-trace">trace<a class="anchor" aria-label="anchor" href="#arg-trace"></a></dt>
+<dd><p><code>TRUE</code> to print one line per coefficient update (the
+iteration, the passes over the source so far including the validation
+pass, the deviance, the step halvings of the iteration, and the elapsed
+seconds), <code>FALSE</code> for none, or <code>NULL</code> (default) for
+<code>getOption("fastglm.trace")</code>, which defaults to <code>TRUE</code> in an interactive
+session and <code>FALSE</code> otherwise (in scripts, knitr, and tests).</p></dd>
+
+
+<dt id="arg-formula">formula<a class="anchor" aria-label="anchor" href="#arg-formula"></a></dt>
+<dd><p>a model formula that replaces the formula of a formula
+source (the source is rebuilt with it, as <code><a href="https://rdrr.io/r/stats/update.html" class="external-link">update()</a></code> of the source does);
+calls written by <code><a href="https://rdrr.io/r/stats/step.html" class="external-link">stats::step()</a></code> name the model formula this way.</p></dd>
+
 </dl></div>
     <div id="value">
     <h2>Value</h2>
     <p>An object with classes <code>"fastglm_stream"</code> and <code>"fastglm"</code> containing
 coefficient estimates and model summaries as in
 <code><a href="fastglm.html">fastglm()</a></code>, including <code>coefficients</code>, <code>cov.unscaled</code>, <code>deviance</code>,
-<code>iter</code>, and <code>converged</code>. The object retains the function used to read
+<code>iter</code>, <code>converged</code>, and <code>convergence.reason</code>. Convergence and starting
+values follow <code><a href="fastglm.html">fastglm()</a></code> (see its Convergence section); <code>iter</code> counts
+coefficient updates as there, and <code>passes</code> counts reads of the data,
+which include validation and initialization passes. The object retains
+the function used to read
 the observations. Prediction and <code><a href="fastglm_vcov.html">fastglm_vcov()</a></code> call that function
 again, so the data must remain accessible and unchanged. QR fits also
 retain a <code>qr</code> list containing a triangular matrix <code>R</code>, column permutation
@@ -258,7 +324,7 @@ scores estimation in generalized linear models with large data sets.
 <span class="r-in"><span><span class="va">fit_stream</span> <span class="op">&lt;-</span> <span class="fu">fastglm_streaming</span><span class="op">(</span><span class="va">chunks</span>, n_chunks <span class="op">=</span> <span class="fl">4</span>, family <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">fit_full</span>   <span class="op">&lt;-</span> <span class="fu"><a href="fastglm.html">fastglm</a></span><span class="op">(</span><span class="va">X</span>, <span class="va">y</span>, family <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/stats/family.html" class="external-link">binomial</a></span><span class="op">(</span><span class="op">)</span>, method <span class="op">=</span> <span class="fl">2</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/Extremes.html" class="external-link">max</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/MathFun.html" class="external-link">abs</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef</a></span><span class="op">(</span><span class="va">fit_stream</span><span class="op">)</span> <span class="op">-</span> <span class="fu"><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef</a></span><span class="op">(</span><span class="va">fit_full</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 2.220446e-16</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 3.330669e-16</span>
 <span class="r-in"><span></span></span>
 </code></pre></div>
     </div>

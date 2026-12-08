@@ -20,7 +20,7 @@ count model implies are absorbed by the inflation component."><!-- mathjax --><s
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">fastglm</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.3</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.5</span>
       </span>
     </div>
 
@@ -56,10 +56,18 @@ count model implies are absorbed by the inflation component."><!-- mathjax --><s
     <li>
       <a href="../articles/ordinal-fastglm.html">Ordered outcomes and cumulative-link models with fastglm</a>
     </li>
+    <li>
+      <a href="../articles/multinom-fastglm.html">Multinomial logit models with fastglm</a>
+    </li>
     <li class="divider">
     <li class="dropdown-header">Large data</li>
     <li>
       <a href="../articles/large-data-fastglm.html">Large-data estimation and inference with fastglm</a>
+    </li>
+    <li class="divider">
+    <li class="dropdown-header">Other packages</li>
+    <li>
+      <a href="../articles/ecosystem-fastglm.html">Using fastglm with emmeans, broom, and tidymodels</a>
     </li>
     <li class="divider">
     <li class="dropdown-header">Performance and stability</li>
@@ -67,10 +75,7 @@ count model implies are absorbed by the inflation component."><!-- mathjax --><s
       <a href="../articles/benchmarks-fastglm.html">Benchmark Study for 'fastglm'</a>
     </li>
     <li>
-      <a href="../articles/nb-convergence-fastglm.html">Negative Binomial Convergence: fastglm vs MASS</a>
-    </li>
-    <li>
-      <a href="../articles/nb-stability-fastglm.html">Negative Binomial Stability Benchmark: fastglm vs MASS</a>
+      <a href="../articles/stability-fastglm.html">Numerical stability of fastglm</a>
     </li>
   </ul></li>
 <li>
@@ -122,7 +127,11 @@ count model implies are absorbed by the inflation component.</p>
 <span>  theta.maxit <span class="op">=</span> <span class="fl">100L</span>,</span>
 <span>  model <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  y <span class="op">=</span> <span class="cn">TRUE</span>,</span>
-<span>  x <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span>  x <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  response <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  z <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  threads <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  trace <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -133,7 +142,15 @@ count model implies are absorbed by the inflation component.</p>
 <dl><dt id="arg-formula">formula<a class="anchor" aria-label="anchor" href="#arg-formula"></a></dt>
 <dd><p>a [Formula::Formula] of the form `y ~ x1 + x2 | z1 + z2`
 where the right-hand side after `|` specifies the inflation design.
-If `|` is absent, the same RHS is used for both parts.</p></dd>
+If `|` is absent, the same RHS is used for both parts. A list with
+elements `count` and `zero` (formulas, as [stats::step()] writes the
+terms of the model into its call) is taken as the formula
+`y ~ count terms | zero terms`. Alternatively, a
+numeric count-design matrix, with `response` and optionally `z`; a
+`dgCMatrix` or file-backed `big.matrix`; or a [fastglm_source()]. Sparse,
+mapped, and source designs are read in blocks of rows: each pass performs
+one EM step, and the fit then takes Newton steps with the joint observed
+information, with the same convergence rule as the dense fit.</p></dd>
 
 
 <dt id="arg-data">data<a class="anchor" aria-label="anchor" href="#arg-data"></a></dt>
@@ -188,13 +205,39 @@ the inner theta MLE (only used when `dist = "negbin"`).</p></dd>
 <dt id="arg-y-x">y, x<a class="anchor" aria-label="anchor" href="#arg-y-x"></a></dt>
 <dd><p>logical; keep the response / design matrices on the result.</p></dd>
 
+
+<dt id="arg-response">response<a class="anchor" aria-label="anchor" href="#arg-response"></a></dt>
+<dd><p>non-negative integer response for a matrix design.</p></dd>
+
+
+<dt id="arg-z">z<a class="anchor" aria-label="anchor" href="#arg-z"></a></dt>
+<dd><p>optional inflation-design matrix for a matrix fit; defaults to the
+count design.</p></dd>
+
+
+<dt id="arg-threads">threads<a class="anchor" aria-label="anchor" href="#arg-threads"></a></dt>
+<dd><p>the number of threads for the compiled computations of this
+fit, or `NULL` (default) for the session setting of [fastglm_threads()].
+Results are identical for every number of threads.</p></dd>
+
+
+<dt id="arg-trace">trace<a class="anchor" aria-label="anchor" href="#arg-trace"></a></dt>
+<dd><p>`TRUE` to print one line per iteration (EM and Newton
+iterations, with the iteration, the passes over the data so far, the log
+likelihood, the step halvings of the iteration, and the elapsed seconds),
+`FALSE` for none, or `NULL` (default) for `getOption("fastglm.trace")`,
+which defaults to `TRUE` for a [fastglm_source()] in an interactive
+session and `FALSE` otherwise.</p></dd>
+
 </dl></div>
     <div id="value">
     <h2>Value</h2>
     <p>A list of class `c("fastglm_zi", "fastglm")` with elements
   `coefficients` (a list with `count` and `zero`), `se` (likewise),
   `vcov` (full, including theta if NB), `loglik`, `theta`, `SE.theta`,
-  `tau` (posterior P(Z=1|y)), `em_iter`, `converged`.</p>
+  `tau` (posterior P(Z=1|y)), `em_iter`, `newton.iter`, `em.decrement`,
+  `converged`, `convergence.reason`, and `threads` (the thread setting of
+  the fit).</p>
     </div>
     <div id="details">
     <h2>Details</h2>
@@ -209,6 +252,20 @@ the EM fixed point (block-structured for `(gamma, beta, theta)`).</p>
 <p>This is the fastglm analogue of [pscl::zeroinfl()] – coefficients
 agree to 1e-5 on standard datasets (slightly looser than hurdle to
 allow for the EM iteration), with all numerical loops in C++.</p>
+
+<p>The fit runs EM iterations with SQUAREM acceleration (with `theta` on the
+log scale) and then safeguarded Newton steps on the observed information.
+It is reported as converged when the Newton decrement, the log-likelihood
+increase predicted by one more Newton step, is below `em.tol` times
+`0.1 + |2 loglik|`; a small change in the log likelihood between EM steps
+alone is not taken as convergence, because EM can stall or move slowly.
+Convergence certifies a local maximum (a stationary point with positive
+definite observed information). Zero-inflated likelihoods can have several
+local maxima, including fits in which the zero-inflation probability tends
+to zero over part of the covariate range, and the iteration does not search
+among them. When `theta` reaches its upper bound with its score pointing
+beyond it, the fit is the zero-inflated Poisson limit
+(`convergence.reason = "theta_boundary"`).</p>
     </div>
 
     <div id="ref-examples">
@@ -226,10 +283,10 @@ allow for the EM iteration), with all numerical loops in C++.</p>
 <span class="r-in"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="fu">fastglm_zi</span><span class="op">(</span><span class="va">y</span> <span class="op">~</span> <span class="va">x</span>, data <span class="op">=</span> <span class="va">df</span>, dist <span class="op">=</span> <span class="st">"poisson"</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef</a></span><span class="op">(</span><span class="va">fit</span>, model <span class="op">=</span> <span class="st">"count"</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> (Intercept)           x </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   0.8591195   0.3066998 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   0.8591187   0.3067005 </span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/stats/coef.html" class="external-link">coef</a></span><span class="op">(</span><span class="va">fit</span>, model <span class="op">=</span> <span class="st">"zero"</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> (Intercept)           x </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  -0.5132890   0.3186351 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  -0.5132911   0.3186353 </span>
 <span class="r-in"><span></span></span>
 </code></pre></div>
     </div>

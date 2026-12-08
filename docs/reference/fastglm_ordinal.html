@@ -20,7 +20,7 @@ Positive slopes shift probability toward higher outcome categories."><!-- mathja
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">fastglm</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.3</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.5</span>
       </span>
     </div>
 
@@ -56,10 +56,18 @@ Positive slopes shift probability toward higher outcome categories."><!-- mathja
     <li>
       <a href="../articles/ordinal-fastglm.html">Ordered outcomes and cumulative-link models with fastglm</a>
     </li>
+    <li>
+      <a href="../articles/multinom-fastglm.html">Multinomial logit models with fastglm</a>
+    </li>
     <li class="divider">
     <li class="dropdown-header">Large data</li>
     <li>
       <a href="../articles/large-data-fastglm.html">Large-data estimation and inference with fastglm</a>
+    </li>
+    <li class="divider">
+    <li class="dropdown-header">Other packages</li>
+    <li>
+      <a href="../articles/ecosystem-fastglm.html">Using fastglm with emmeans, broom, and tidymodels</a>
     </li>
     <li class="divider">
     <li class="dropdown-header">Performance and stability</li>
@@ -67,10 +75,7 @@ Positive slopes shift probability toward higher outcome categories."><!-- mathja
       <a href="../articles/benchmarks-fastglm.html">Benchmark Study for 'fastglm'</a>
     </li>
     <li>
-      <a href="../articles/nb-convergence-fastglm.html">Negative Binomial Convergence: fastglm vs MASS</a>
-    </li>
-    <li>
-      <a href="../articles/nb-stability-fastglm.html">Negative Binomial Stability Benchmark: fastglm vs MASS</a>
+      <a href="../articles/stability-fastglm.html">Numerical stability of fastglm</a>
     </li>
   </ul></li>
 <li>
@@ -137,6 +142,24 @@ Positive slopes shift probability toward higher outcome categories.</p>
 <span>  control <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  link <span class="op">=</span> <span class="st">"logit"</span>,</span>
 <span>  nonparallel <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  <span class="va">...</span></span>
+<span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># S3 method for class 'big.matrix'</span></span>
+<span><span class="fu">fastglm_ordinal</span><span class="op">(</span></span>
+<span>  <span class="va">x</span>,</span>
+<span>  <span class="va">y</span>,</span>
+<span>  weights <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  offset <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  levels <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  firth <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  tol <span class="op">=</span> <span class="fl">1e-08</span>,</span>
+<span>  maxit <span class="op">=</span> <span class="fl">200L</span>,</span>
+<span>  block.size <span class="op">=</span> <span class="fl">2048L</span>,</span>
+<span>  control <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
+<span>  link <span class="op">=</span> <span class="st">"logit"</span>,</span>
+<span>  nonparallel <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  chunk.size <span class="op">=</span> <span class="fl">65536L</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span>
 <span></span>
@@ -217,10 +240,20 @@ kernel. The input design is retained in memory.</p></dd>
 
 <dt id="arg-control">control<a class="anchor" aria-label="anchor" href="#arg-control"></a></dt>
 <dd><p>named optimizer controls: <code>score.tol</code>, <code>step.tol</code>,
-<code>max.step</code>, <code>max.halves</code>, <code>condition.tol</code>, <code>standardize</code>, <code>trace</code>, and
-<code>observed</code>. For common-slope maximum likelihood, <code>observed=TRUE</code> (the default)
+<code>max.step</code>, <code>max.halves</code>, <code>condition.tol</code>, <code>standardize</code>, <code>trace</code>,
+<code>observed</code>, and <code>threads</code>. For common-slope maximum likelihood, <code>observed=TRUE</code> (the default)
 begins with observed-information Newton steps; expected information still
-certifies convergence and gives the reported covariance.</p></dd>
+certifies convergence and gives the reported covariance. <code>threads</code> sets
+the number of threads for the compiled computations of this fit, or
+<code>NULL</code> (default) for the session setting of <code><a href="fastglm_threads.html">fastglm_threads()</a></code>. Results
+are identical for every number of threads. The thread count used is
+stored in the fit as <code>threads</code> and is not kept in the fit's <code>control</code>.
+<code>trace = TRUE</code> prints one line per iteration (the iteration, the
+evaluations over the data so far, the log likelihood, the step halvings
+that led to the current estimate, and the elapsed seconds); <code>FALSE</code>
+prints none, and the default <code>NULL</code> uses <code>getOption("fastglm.trace")</code>,
+which defaults to <code>TRUE</code> for <code><a href="fastglm_ordinal_streaming.html">fastglm_ordinal_streaming()</a></code> in an
+interactive session and <code>FALSE</code> otherwise.</p></dd>
 
 
 <dt id="arg-link">link<a class="anchor" aria-label="anchor" href="#arg-link"></a></dt>
@@ -240,6 +273,13 @@ retains the common-slope model and its existing fitting path.</p></dd>
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
 <dd><p>additional arguments to the default or formula method.</p></dd>
+
+
+<dt id="arg-chunk-size">chunk.size<a class="anchor" aria-label="anchor" href="#arg-chunk-size"></a></dt>
+<dd><p>for a file-backed `big.matrix`, the number of rows read
+into memory at a time. The fit then uses [fastglm_ordinal_streaming()],
+rereading the matrix in blocks of this many rows, and returns a
+`fastglm_ordinal_stream` object.</p></dd>
 
 
 <dt id="arg-data-subset-na-action-contrasts">data, subset, na.action, contrasts<a class="anchor" aria-label="anchor" href="#arg-data-subset-na-action-contrasts"></a></dt>

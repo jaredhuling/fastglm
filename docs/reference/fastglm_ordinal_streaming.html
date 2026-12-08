@@ -22,7 +22,7 @@ adjustment using that global information."><!-- mathjax --><script src="https://
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">fastglm</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.3</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.5</span>
       </span>
     </div>
 
@@ -58,10 +58,18 @@ adjustment using that global information."><!-- mathjax --><script src="https://
     <li>
       <a href="../articles/ordinal-fastglm.html">Ordered outcomes and cumulative-link models with fastglm</a>
     </li>
+    <li>
+      <a href="../articles/multinom-fastglm.html">Multinomial logit models with fastglm</a>
+    </li>
     <li class="divider">
     <li class="dropdown-header">Large data</li>
     <li>
       <a href="../articles/large-data-fastglm.html">Large-data estimation and inference with fastglm</a>
+    </li>
+    <li class="divider">
+    <li class="dropdown-header">Other packages</li>
+    <li>
+      <a href="../articles/ecosystem-fastglm.html">Using fastglm with emmeans, broom, and tidymodels</a>
     </li>
     <li class="divider">
     <li class="dropdown-header">Performance and stability</li>
@@ -69,10 +77,7 @@ adjustment using that global information."><!-- mathjax --><script src="https://
       <a href="../articles/benchmarks-fastglm.html">Benchmark Study for 'fastglm'</a>
     </li>
     <li>
-      <a href="../articles/nb-convergence-fastglm.html">Negative Binomial Convergence: fastglm vs MASS</a>
-    </li>
-    <li>
-      <a href="../articles/nb-stability-fastglm.html">Negative Binomial Stability Benchmark: fastglm vs MASS</a>
+      <a href="../articles/stability-fastglm.html">Numerical stability of fastglm</a>
     </li>
   </ul></li>
 <li>
@@ -118,7 +123,8 @@ adjustment using that global information.</p>
 <span>  maxit <span class="op">=</span> <span class="fl">200L</span>,</span>
 <span>  block.size <span class="op">=</span> <span class="fl">2048L</span>,</span>
 <span>  control <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="op">)</span>,</span>
-<span>  nonparallel <span class="op">=</span> <span class="cn">NULL</span></span>
+<span>  nonparallel <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  formula <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -147,7 +153,9 @@ including categories absent from that block.</p></dd>
 <dt id="arg-firth-link-tol-maxit-block-size-control">firth, link, tol, maxit, block.size, control<a class="anchor" aria-label="anchor" href="#arg-firth-link-tol-maxit-block-size-control"></a></dt>
 <dd><p>as in <code><a href="fastglm_ordinal.html">fastglm_ordinal()</a></code>.
 <code>block.size</code> limits temporary calculations within a supplied block;
-the source determines the size of the block loaded into memory.</p></dd>
+the source determines the size of the block loaded into memory.
+Each source block is read on one thread; with <code>control$threads</code> (see
+<code><a href="fastglm_ordinal.html">fastglm_ordinal()</a></code>) its rows are then processed in parallel.</p></dd>
 
 
 <dt id="arg-nonparallel">nonparallel<a class="anchor" aria-label="anchor" href="#arg-nonparallel"></a></dt>
@@ -155,6 +163,12 @@ the source determines the size of the block loaded into memory.</p></dd>
 Select complete model terms with a one-sided formula for a formula source,
 or columns by name or index for a matrix source. All declared categories
 must have positive total frequency for these models.</p></dd>
+
+
+<dt id="arg-formula">formula<a class="anchor" aria-label="anchor" href="#arg-formula"></a></dt>
+<dd><p>a model formula that replaces the formula of a formula
+source (the source is rebuilt with it, as <code><a href="https://rdrr.io/r/stats/update.html" class="external-link">update()</a></code> of the source does);
+calls written by <code><a href="https://rdrr.io/r/stats/step.html" class="external-link">stats::step()</a></code> name the model formula this way.</p></dd>
 
 </dl></div>
     <div id="value">
@@ -203,8 +217,7 @@ Average prediction contrasts can receive explicit evaluation data.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Proportional-odds regression</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Call:</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> fastglm::fastglm_ordinal_streaming(source = reader, n_chunks = 4, </span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>     firth = TRUE)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> fastglm_ordinal_streaming(source = reader, n_chunks = 4, firth = TRUE)</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Estimation: mean bias reduction</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Location coefficients (positive means higher outcomes):</span>

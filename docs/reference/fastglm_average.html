@@ -5,9 +5,21 @@ Uncertainty conditions on the supplied covariate distribution.
 For ordinal fits, returns an average for each category or cumulative
 probability. With collapsed categories, inference refers to the reduced
 category model and removed-category standard errors are unavailable.
+For a GLM, a contrast is applied once to the whole design of an in-memory
+dense or sparse fit, and block by block (of rows) to a `big.matrix` design
+or a source, so for those designs the contrast should transform each row
+on its own (for example, subtract a fixed number from a column rather than
+its mean, which differs between blocks).
 Nonparallel ordinal fits include the joint uncertainty of thresholds,
 common slopes, and threshold-specific slopes and check prediction validity
-at all rows with positive averaging weight."><!-- mathjax --><script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.5/MathJax.js" integrity="sha256-nvJJv9wWKEm88qvoQl9ekL2J+k/RWIsaSScxxlsrv8k=" crossorigin="anonymous"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.5/config/TeX-AMS-MML_HTMLorMML.js" integrity="sha256-84DKXVJXs0/F8OTMzX4UR909+jtl4G7SPypPavF+GfA=" crossorigin="anonymous"></script><!--[if lt IE 9]>
+at all rows with positive averaging weight.
+For multinomial fits, returns the average predicted probability of each
+category (or, with a contrast, the average change in each probability) with
+delta-method errors from the joint covariance of all coefficients. A
+contrast is applied once to the whole design of an in-memory dense fit, and
+block by block to sparse, `big.matrix`, and source designs. A multinomial
+source fit, with `newdata = NULL`, is reread block by block and `weights` is
+a function of the chunk index."><!-- mathjax --><script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.5/MathJax.js" integrity="sha256-nvJJv9wWKEm88qvoQl9ekL2J+k/RWIsaSScxxlsrv8k=" crossorigin="anonymous"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/mathjax/2.7.5/config/TeX-AMS-MML_HTMLorMML.js" integrity="sha256-84DKXVJXs0/F8OTMzX4UR909+jtl4G7SPypPavF+GfA=" crossorigin="anonymous"></script><!--[if lt IE 9]>
 <script src="https://oss.maxcdn.com/html5shiv/3.7.3/html5shiv.min.js"></script>
 <script src="https://oss.maxcdn.com/respond/1.4.2/respond.min.js"></script>
 <![endif]--></head><body data-spy="scroll" data-target="#toc">
@@ -25,7 +37,7 @@ at all rows with positive averaging weight."><!-- mathjax --><script src="https:
       </button>
       <span class="navbar-brand">
         <a class="navbar-link" href="../index.html">fastglm</a>
-        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.3</span>
+        <span class="version label label-default" data-toggle="tooltip" data-placement="bottom" title="">0.1.5</span>
       </span>
     </div>
 
@@ -61,10 +73,18 @@ at all rows with positive averaging weight."><!-- mathjax --><script src="https:
     <li>
       <a href="../articles/ordinal-fastglm.html">Ordered outcomes and cumulative-link models with fastglm</a>
     </li>
+    <li>
+      <a href="../articles/multinom-fastglm.html">Multinomial logit models with fastglm</a>
+    </li>
     <li class="divider">
     <li class="dropdown-header">Large data</li>
     <li>
       <a href="../articles/large-data-fastglm.html">Large-data estimation and inference with fastglm</a>
+    </li>
+    <li class="divider">
+    <li class="dropdown-header">Other packages</li>
+    <li>
+      <a href="../articles/ecosystem-fastglm.html">Using fastglm with emmeans, broom, and tidymodels</a>
     </li>
     <li class="divider">
     <li class="dropdown-header">Performance and stability</li>
@@ -72,10 +92,7 @@ at all rows with positive averaging weight."><!-- mathjax --><script src="https:
       <a href="../articles/benchmarks-fastglm.html">Benchmark Study for 'fastglm'</a>
     </li>
     <li>
-      <a href="../articles/nb-convergence-fastglm.html">Negative Binomial Convergence: fastglm vs MASS</a>
-    </li>
-    <li>
-      <a href="../articles/nb-stability-fastglm.html">Negative Binomial Stability Benchmark: fastglm vs MASS</a>
+      <a href="../articles/stability-fastglm.html">Numerical stability of fastglm</a>
     </li>
   </ul></li>
 <li>
@@ -108,9 +125,21 @@ Uncertainty conditions on the supplied covariate distribution.
 For ordinal fits, returns an average for each category or cumulative
 probability. With collapsed categories, inference refers to the reduced
 category model and removed-category standard errors are unavailable.
+For a GLM, a contrast is applied once to the whole design of an in-memory
+dense or sparse fit, and block by block (of rows) to a `big.matrix` design
+or a source, so for those designs the contrast should transform each row
+on its own (for example, subtract a fixed number from a column rather than
+its mean, which differs between blocks).
 Nonparallel ordinal fits include the joint uncertainty of thresholds,
 common slopes, and threshold-specific slopes and check prediction validity
-at all rows with positive averaging weight.</p>
+at all rows with positive averaging weight.
+For multinomial fits, returns the average predicted probability of each
+category (or, with a contrast, the average change in each probability) with
+delta-method errors from the joint covariance of all coefficients. A
+contrast is applied once to the whole design of an in-memory dense fit, and
+block by block to sparse, `big.matrix`, and source designs. A multinomial
+source fit, with `newdata = NULL`, is reread block by block and `weights` is
+a function of the chunk index.</p>
     </div>
 
     <div id="ref-usage">
@@ -130,7 +159,8 @@ at all rows with positive averaging weight.</p>
 
 
 <dl><dt id="arg-object">object<a class="anchor" aria-label="anchor" href="#arg-object"></a></dt>
-<dd><p>a fitted fastglm GLM, count, two-part, or ordinal model.</p></dd>
+<dd><p>a fitted fastglm GLM, count, two-part, ordinal, or multinomial
+(vector GLM) model.</p></dd>
 
 
 <dt id="arg-newdata">newdata<a class="anchor" aria-label="anchor" href="#arg-newdata"></a></dt>
@@ -154,7 +184,8 @@ of chunk index. Defaults to equal weights.</p></dd>
 joint covariance, including theta when estimated; for robust inference use
 `fastglm_vcov(object, full=TRUE)`. Ordinal models require the full
 threshold–location covariance; supplied covariance matrices are supported
-only when no categories were collapsed.</p></dd>
+only when no categories were collapsed. Multinomial fits require the full
+covariance of all coefficients, in the order of `coef(object)`.</p></dd>
 
 
 <dt id="arg-level">level<a class="anchor" aria-label="anchor" href="#arg-level"></a></dt>
@@ -165,12 +196,15 @@ only when no categories were collapsed.</p></dd>
 <dd><p>prediction target: `"response"` for the marginal mean;
 `"count"` and `"zero"` are also available for two-component models.
 For ordinal fits, `"response"` or `"probability"` gives category
-probabilities and `"cumulative"` gives cumulative probabilities.</p></dd>
+probabilities and `"cumulative"` gives cumulative probabilities.
+Multinomial fits use `"response"` or `"probability"`.</p></dd>
 
 </dl></div>
     <div id="value">
     <h2>Value</h2>
-    <p>A data frame with estimate, standard error, and confidence limits.</p>
+    <p>A data frame with estimate, standard error, and confidence limits;
+  ordinal and multinomial fits have one row per category, labeled in a
+  `category` column.</p>
     </div>
 
   </div>
