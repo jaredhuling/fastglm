@@ -425,3 +425,35 @@ test_that("refits of cached and big.matrix designs stay bounded in disk and memo
     expect_identical(r$source$n_chunks, as.integer(ceiling(n / max(256, floor(2^20 / (p - 1L))))))
     expect_identical(length(coef(r)), p - 1L)
 })
+
+test_that("removing terms keeps the variables and bases of the other terms", {
+    set.seed(1); n <- 60L
+    d <- data.frame(y = rnorm(n), a = rnorm(n), b = rnorm(n), x = rnorm(n), z = rnorm(n), e = runif(n))
+    new_terms <- function(f, change) fastglm:::.fastglm_refit_new_terms(attr(model.frame(f, d), "terms"), change)$terms
+    vars <- function(tt) vapply(as.list(attr(tt, "variables"))[-1L], deparse1, "")
+    # The interaction has other variables than the terms before it, so the
+    # indices of terms and variables differ.
+    f <- y ~ a:b + poly(x, 2) + scale(z)
+    tt <- new_terms(f, . ~ . - poly(x, 2))
+    full <- attr(model.frame(f, d), "terms")
+    at <- match(vars(tt), vars(full))
+    expect_false(anyNA(at))
+    expect_equal(as.list(attr(tt, "predvars"))[-1L], as.list(attr(full, "predvars"))[-1L][at])
+    expect_setequal(names(attr(tt, "dataClasses")), vars(tt))
+    expect_equal(model.matrix(tt, model.frame(tt, d[1:7, ])),
+                 model.matrix(full, model.frame(full, d[1:7, ]))[, c("(Intercept)", "scale(z)", "a:b")],
+                 ignore_attr = TRUE)
+    # No term is left (an error in stats::drop.terms() before R 4.5).
+    only <- new_terms(y ~ poly(x, 2), . ~ . - poly(x, 2))
+    expect_identical(attr(only, "term.labels"), character())
+    expect_identical(attr(only, "intercept"), 1L)
+    expect_identical(vars(only), "y")
+    expect_identical(names(attr(only, "dataClasses")), "y")
+    # The offset stays.
+    off <- new_terms(y ~ x + offset(log(e)), . ~ . - x)
+    expect_identical(vars(off), c("y", "offset(log(e))"))
+    expect_identical(attr(off, "offset"), 2L)
+    # drop1() of a model with one term.
+    fit <- fastglm(y ~ x, data = d, family = gaussian())
+    expect_equal(drop1(fit)$AIC, drop1(glm(y ~ x, data = d))$AIC)
+})

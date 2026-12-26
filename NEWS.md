@@ -8,6 +8,12 @@
   threads in the parent. Forked workers now always use one thread in such
   builds, and a larger request is reduced to 1.
 
+* `drop1()` and the other comparisons that refit a model without some of its
+  terms failed in R 4.4 and earlier when no term was left.
+
+* The installation requires Rcpp 1.0.13 or later. The package did not compile
+  with earlier versions, which the previous requirement allowed.
+
 # fastglm 0.1.5
 
 ## CRAN check warnings

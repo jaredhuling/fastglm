@@ -188,6 +188,8 @@ test_that("an interrupt during a streamed fit unwinds and restores the session s
 })
 
 test_that("the trace default follows the option, interactivity, and knitr", {
+    # With knitr.in.progress set, the test packages load knitr.
+    skip_if_not_installed("knitr")
     resolve <- fastglm:::.fastglm_resolve_trace
     old <- options(fastglm.trace = NULL, knitr.in.progress = NULL)
     on.exit(options(old), add = TRUE)

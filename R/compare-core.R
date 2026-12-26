@@ -484,6 +484,28 @@
     list(response = v[attr(tt, "response")], offset = sort(v[attr(tt, "offset")]))
 }
 
+## tt without the terms with indices drop, in the order of tt. Unlike
+## stats::drop.terms(), this also works when no term remains, for which older
+## versions of R give an error, and it matches the data-dependent bases
+## (predvars) and dataClasses by variable. drop.terms() removes them by the
+## index of the term, which is wrong when interactions change the order.
+.fastglm_drop_terms <- function(tt, drop)
+{
+    name <- function(v) vapply(as.list(v)[-1L], deparse1, character(1))
+    vars <- attr(tt, "variables")
+    rhs <- c(attr(tt, "term.labels")[-drop], name(vars)[attr(tt, "offset")])
+    out <- stats::terms(stats::reformulate(if (length(rhs)) rhs else "1",
+                                           response = if (attr(tt, "response") > 0L) tt[[2L]],
+                                           env = environment(tt)),
+                        specials = names(attr(tt, "specials")))
+    old <- name(vars); new <- name(attr(out, "variables"))
+    if (!is.null(pv <- attr(tt, "predvars")))
+        attr(out, "predvars") <- pv[c(1L, match(new, old) + 1L)]
+    if (!is.null(dc <- attr(tt, "dataClasses")))
+        attr(out, "dataClasses") <- dc[!(names(dc) %in% setdiff(old, new))]
+    out
+}
+
 ## Terms after a formula change that removes terms (or the intercept), with
 ## the data-dependent bases (predvars) of the kept terms preserved. Returns
 ## the new terms and the indices of the kept terms of tt.
@@ -499,7 +521,7 @@
         stop("a refit for a model comparison can only remove terms; use update() to add terms",
              call. = FALSE)
     drop <- setdiff(seq_along(attr(tt, "term.labels")), kept)
-    out <- if (length(drop)) stats::drop.terms(tt, drop, keep.response = attr(tt, "response") > 0L) else tt
+    out <- if (length(drop)) .fastglm_drop_terms(tt, drop) else tt
     attr(out, "intercept") <- attr(nt, "intercept")
     list(terms = out, kept = sort(kept), intercept = attr(nt, "intercept"))
 }

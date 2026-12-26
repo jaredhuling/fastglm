@@ -295,18 +295,6 @@ test_that("engine fits do not predict from training columns missing from new dat
     expect_error(predict(of, new_data = miss), "'x2' not found")
 })
 
-# Run R code in a fresh R process (base R only) with this session's library
-# path, returning its last line of output.
-run_fresh_r <- function(code) {
-    script <- tempfile(fileext = ".R")
-    on.exit(unlink(script), add = TRUE)
-    writeLines(code, script)
-    libs <- paste0("R_LIBS=", shQuote(paste(.libPaths(), collapse = .Platform$path.sep)))
-    out <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"), c("--vanilla", shQuote(script)),
-                                    stdout = TRUE, stderr = FALSE, env = libs))
-    out[length(out)]
-}
-
 test_that("loading parsnip after fastglm registers the engines", {
     skip_on_cran()
     models <- 'c("logistic_reg", "linear_reg", "multinom_reg", "poisson_reg", "ordinal_reg")'
@@ -314,7 +302,7 @@ test_that("loading parsnip after fastglm registers the engines", {
                     'cat(vapply(', models, ', function(m) if (is.null(env[[m]])) "NA" else ',
                     'as.character(sum(env[[m]]$engine == "fastglm")), ""), "\\n")')
     expected <- function(out) {
-        v <- strsplit(trimws(out), " +")[[1L]]
+        v <- strsplit(trimws(out[length(out)]), " +")[[1L]]
         expect_length(v, 5L)
         expect_true(all(v[1:4] == "1"))
         expect_true(v[5] %in% c("1", "NA"))

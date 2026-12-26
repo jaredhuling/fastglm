@@ -80,17 +80,13 @@ test_that("a request above OMP_THREAD_LIMIT is reduced before it reaches OpenMP"
     skip_if_not(fastglm_threads()$openmp)
     skip_if(fastglm_threads()$logical.cores < 2L)
     # The runtime reads OMP_THREAD_LIMIT when it starts, so use a new process.
-    script <- tempfile(fileext = ".R")
-    on.exit(unlink(script), add = TRUE)
-    writeLines(c(
+    out <- run_fresh_r(c(
         "suppressMessages(library(fastglm))",
         "set.seed(1); n <- 40000L",
         "X <- cbind(1, matrix(rnorm(n * 3), n)); y <- rbinom(n, 1, 0.4)",
         "f <- fastglm(X, y, family = binomial(), method = 2L, threads = 4L)",
-        "cat('THREADS', f$threads, fastglm_threads(4L)$threads, '\\n')"), script)
-    out <- suppressWarnings(system2(file.path(R.home("bin"), "Rscript"), c("--vanilla", shQuote(script)),
-        stdout = TRUE, stderr = TRUE,
-        env = c("OMP_THREAD_LIMIT=1", paste0("R_LIBS=", paste(.libPaths(), collapse = .Platform$path.sep)))))
+        "cat('THREADS', f$threads, fastglm_threads(4L)$threads, '\\n')"),
+        env = c(OMP_THREAD_LIMIT = "1"), stderr = TRUE)
     expect_true(any(grepl("^THREADS 1 1", out)), info = paste(out, collapse = "\n"))
     expect_false(any(grepl("Warning #96|Cannot form a team", out)), info = paste(out, collapse = "\n"))
 })

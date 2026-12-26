@@ -72,8 +72,8 @@ test_that("Gaussian and Gamma fits use the F test of anova.glm", {
         tab <- anova(m0, m1, test = "F")
         expect_named(tab, names(refF))
         expect_equal(unname(as.matrix(tab)), unname(as.matrix(refF)), tolerance = 1e-8, info = fam$family)
-        # The default for a moment dispersion is F, as in anova.glm.
-        expect_equal(unname(as.matrix(anova(m0, m1))), unname(as.matrix(anova(g0, g1))), tolerance = 1e-8)
+        # The default for a moment dispersion is F, as in anova.glm since R 4.4.
+        expect_equal(unname(as.matrix(anova(m0, m1))), unname(as.matrix(refF)), tolerance = 1e-8)
         refC <- anova(g0, g1, test = "Chisq")
         expect_equal(unname(as.matrix(anova(m0, m1, test = "Chisq"))), unname(as.matrix(refC)),
                      tolerance = 1e-8, info = fam$family)

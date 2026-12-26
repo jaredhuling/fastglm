@@ -25,7 +25,7 @@ SystemRequirements: OpenMP (optional)
 Depends:
     R (>= 4.1.0)
 Imports:
-    Rcpp (>= 0.12.13),
+    Rcpp (>= 1.0.13),
     bigmemory,
     methods,
     Matrix,
