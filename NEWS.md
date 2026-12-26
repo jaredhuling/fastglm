@@ -14,6 +14,9 @@
 * The installation requires Rcpp 1.0.13 or later. The package did not compile
   with earlier versions, which the previous requirement allowed.
 
+* The compiled routines can no longer be called by character strings, which
+  removes a NOTE of the CRAN checks with the development version of R.
+
 # fastglm 0.1.5
 
 ## CRAN check warnings

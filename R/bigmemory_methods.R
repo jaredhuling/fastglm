@@ -4,7 +4,7 @@ big.crossprod <- function(x)
     {
         stop("object must be a big.matrix object")
     }
-    .Call("crossprod_big", x@address)
+    .Call(crossprod_big, x@address)
 }
 
 big.colSums <- function(x)
@@ -13,7 +13,7 @@ big.colSums <- function(x)
     {
         stop("object must be a big.matrix object")
     }
-    .Call("colsums_big", x@address)
+    .Call(colsums_big, x@address)
 }
 
 big.colMax <- function(x)
@@ -22,7 +22,7 @@ big.colMax <- function(x)
     {
         stop("object must be a big.matrix object")
     }
-    .Call("colmax_big", x@address)
+    .Call(colmax_big, x@address)
 }
 
 big.colMin <- function(x)
@@ -31,7 +31,7 @@ big.colMin <- function(x)
     {
         stop("object must be a big.matrix object")
     }
-    .Call("colmin_big", x@address)
+    .Call(colmin_big, x@address)
 }
 
 
@@ -48,7 +48,7 @@ setMethod("%*%",signature(x="big.matrix", y="vector"),
           function(x, y)
           {
               if(dim(x)[2] != length(y)) stop("non-conformant matrices")
-              return( .Call("prod_vec_big", x@address, y) )
+              return( .Call(prod_vec_big, x@address, y) )
           },
           valueClass="vector"
 )
@@ -61,7 +61,7 @@ setMethod("%*%",signature(x="vector", y="big.matrix"),
           function(x, y)
           {
               if(dim(y)[1] != length(x)) stop("non-conformant matrices")
-              return( .Call("prod_vec_big_right", x, y@address) )
+              return( .Call(prod_vec_big_right, x, y@address) )
           },
           valueClass="vector"
 )

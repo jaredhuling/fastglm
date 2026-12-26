@@ -36,6 +36,12 @@ jobs:
             arrow=?ignore-before-r=4.2.0
             logistf=?ignore-before-r=4.2.0
             ggplot2=?ignore-before-r=4.2.0
+            parsnip=?ignore-before-r=4.2.0
+            poissonreg=?ignore-before-r=4.2.0
+            ordered=?ignore-before-r=4.2.0
+            workflows=?ignore-before-r=4.2.0
+            recipes=?ignore-before-r=4.2.0
+            tune=?ignore-before-r=4.2.0
           needs: check
       - uses: r-lib/actions/check-r-package@v2
         with:

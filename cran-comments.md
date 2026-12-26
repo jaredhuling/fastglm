@@ -1,73 +1,54 @@
-## Resubmission
+## Update to 'fastglm' 0.1.6
 
-The first submission of 0.1.5 had one NOTE on r-devel-windows-x86_64:
-"Overall checktime 16 min > 10 min". Seven of those minutes were the test
-suite. On CRAN the tests now run only the core test files (about 1500 tests
-covering fitting, convergence, the families, sparse, big.matrix and streamed
-data, and the count, ordinal, and multinomial models); the full suite of about
-15000 tests runs when NOT_CRAN is "true". Locally the tests as run on CRAN
-now take 5 seconds instead of about 80.
+This update follows 0.1.5 (published 2026-12-07) closely because it corrects an
+error that can make a user's R session wait forever. On Linux, and wherever
+else the package is built with GCC, a forked worker (for example of
+`parallel::mclapply()`) could hang when it used more than one OpenMP thread
+after its parent process had used threads. The thread pool of GCC's OpenMP
+runtime does not survive a fork. This could occur with the default settings of
+fastglm when another package had used OpenMP threads in the parent. Forked
+workers now use one thread in such builds. Several of the packages that depend
+on fastglm use forked workers, so we think users should receive the correction
+promptly.
 
-## Update to 'fastglm' 0.1.5
+The update also
 
-This update follows 0.1.4 (published 2026-11-11) closely for two reasons.
+* resolves the NOTE "Please ensure forceSymbols = TRUE in dynlib 'fastglm'" in
+  the CRAN checks of 0.1.5 on r-devel-linux-x86_64-fedora-clang and
+  r-devel-linux-x86_64-fedora-gcc. The routines are now called through their
+  registered symbols only, and `R_forceSymbols()` is called at load time;
+* corrects `drop1()` and related comparisons, which failed in R 4.4 and earlier
+  when no term was left in the model;
+* requires Rcpp (>= 1.0.13), because the package does not compile with earlier
+  versions.
 
-First, it fixes the significant warnings in the CRAN check of 0.1.4 on
-r-devel-linux-x86_64-fedora-gcc. With 'RcppEigen' 0.5.0 (Eigen 5),
-`Eigen::BDCSVD::compute(x, options)` is deprecated, and fastglm called it in
-`inst/include/glm.h`. The options are now passed as a class template parameter
-under Eigen 5, and the call is unchanged under Eigen 3.4. The package installs
-without deprecation warnings with both 'RcppEigen' 0.3.4.0.2 and 0.5.0.1-1.
-
-Second, it corrects fits that could be reported as converged when they were
-not at the maximum of the likelihood, so that earlier versions could return
-incorrect estimates without a warning. We think users should receive the
-correction promptly; the change log in NEWS.md lists each case.
-
-* Convergence is now reported only when the predicted improvement from one
-  more step (the Fisher or Newton decrement) is negligible, rather than when
-  the last step changed little. Previously a step shortened to nothing could
-  be reported as converged away from the maximum, for dense, sparse, and
-  streamed generalized linear models, the zero-truncated count models, and
-  bias-reduced fits.
-* Models whose maximum lies on the boundary of the valid region (for example
-  an identity or square-root link with a fitted mean of zero, or a fitted
-  probability of one under a log link) now reach that maximum and report
-  `convergence.reason = "converged_boundary"` with a warning.
-* Negative binomial, hurdle, zero-inflated, and partial proportional odds
-  models use the same rule for their outer iterations; negative binomial fits
-  can return `theta = Inf` (the Poisson limit) when the likelihood is highest
-  there, and a rounding error that could push the zero-inflated negative
-  binomial `theta` to its upper bound is fixed.
-* A new vignette, `stability-fastglm`, documents these checks with a
-  prespecified simulation study; it replaces two earlier vignettes.
-
-Results change only where earlier versions stopped before the maximum, did
-not converge, or failed with an error; fits that converged at the maximum are
-unchanged within the convergence tolerance.
+There are no changes to the interface.
 
 ## Test environments
 
-* local macOS (aarch64), R 4.5.1, with 'RcppEigen' 0.3.4.0.2 and 0.5.0.1-1
-* win-builder: R-devel (2026-11-17 r90926) and R-release (4.6.2)
-* R-hub: Linux (R-devel), Windows (R-devel), macOS arm64 (R-devel), and M1
-  sanitizers, with 'RcppEigen' 0.3.4.0.2; gcc 16, clang-asan, and
-  clang-ubsan, with 'RcppEigen' 0.5.0.1-1; and valgrind
+* local macOS (aarch64), R 4.5.1
+* GitHub Actions: macOS (R 4.6.2), Windows (R 4.6.2), and Ubuntu (R-devel,
+  4.6.2, 4.4.3, 4.3.3, and 4.2.3)
+* Linux (aarch64) containers with R 4.4.3 and R 4.1.3
 
 ## R CMD check results
 
-0 errors | 0 warnings | 0 notes
+0 errors | 0 warnings | 0 notes with current R on macOS, Windows, and Ubuntu
 
-The submission will note that 0.1.4 was published on 2026-11-11; the reasons
-for the quick update are given above. The sanitizer builds report no runtime
-errors. Under valgrind the examples report no memory errors or leaks; the tests
-exceeded the 6-hour limit of the R-hub valgrind job before finishing.
+On Ubuntu with R 4.4.3 and earlier, one NOTE reports the installed size of the
+compiled library. The submission will note that 0.1.5 was published on
+2026-12-07; the reason for the quick update is given above.
+
+As for 0.1.5, the tests on CRAN run only the core test files; the full suite of
+about 15000 tests runs when NOT_CRAN is "true", as in the environments above.
 
 ## Reverse dependencies
 
-We checked all 18 reverse dependencies (12 that depend on, import, or link to
-fastglm and 6 that suggest it), comparing R CMD check results with 0.1.4 and
-with this version.
+We ran R CMD check with this version on all 21 reverse dependencies (12 that
+depend on, import, or link to fastglm and 9 that suggest it).
 
 * We saw 0 new problems
 * We failed to check 0 packages
+
+One package, registr, has a test failure that also occurs with fastglm 0.1.5.
+Its test calls `purrr::cross_df()`, which is now defunct in purrr.

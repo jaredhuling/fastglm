@@ -1,6 +1,15 @@
 #include <RcppEigen.h>
+#include <R_ext/Rdynload.h>
 #include "parallel_reduce.h"
 #include "trace.h"
+
+// Runs when the library is loaded. Compiled routines can then be called only by
+// their registered R objects and not by character strings.
+// [[Rcpp::init]]
+void fastglm_force_symbols(DllInfo *dll)
+{
+    R_forceSymbols(dll, TRUE);
+}
 
 // Sets the package thread setting for the current process and returns the
 // previous setting in effect (1 in a forked child that had not set its own).
