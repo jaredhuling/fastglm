@@ -20,7 +20,9 @@ The update also
 * corrects `drop1()` and related comparisons, which failed in R 4.4 and earlier
   when no term was left in the model;
 * requires Rcpp (>= 1.0.13), because the package does not compile with earlier
-  versions.
+  versions;
+* no longer links to the BLAS, LAPACK, and Fortran libraries, which the package
+  does not use.
 
 There are no changes to the interface.
 

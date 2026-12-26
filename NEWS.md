@@ -17,6 +17,10 @@
 * The compiled routines can no longer be called by character strings, which
   removes a NOTE of the CRAN checks with the development version of R.
 
+* Installation from source no longer requires R's Fortran libraries, which the
+  package does not use. On a Mac without gfortran, it stopped with the message
+  "library 'emutls_w' not found".
+
 # fastglm 0.1.5
 
 ## CRAN check warnings
