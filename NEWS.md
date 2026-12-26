@@ -1,4 +1,4 @@
-# fastglm (development version)
+# fastglm 0.1.6
 
 * On Linux, and wherever else fastglm is built with GCC, a forked worker (for
   example of `parallel::mclapply()`) could wait forever when it used more than
