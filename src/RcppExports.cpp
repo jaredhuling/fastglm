@@ -1268,6 +1268,16 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// fastglm_note_load_cpp
+void fastglm_note_load_cpp(bool in_fork);
+RcppExport SEXP _fastglm_fastglm_note_load_cpp(SEXP in_forkSEXP) {
+BEGIN_RCPP
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< bool >::type in_fork(in_forkSEXP);
+    fastglm_note_load_cpp(in_fork);
+    return R_NilValue;
+END_RCPP
+}
 // fastglm_thread_limit_cpp
 int fastglm_thread_limit_cpp();
 RcppExport SEXP _fastglm_fastglm_thread_limit_cpp() {
@@ -1420,6 +1430,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_fastglm_fastglm_reduce_failure_test", (DL_FUNC) &_fastglm_fastglm_reduce_failure_test, 6},
     {"_fastglm_prepare_glm_constant", (DL_FUNC) &_fastglm_prepare_glm_constant, 4},
     {"_fastglm_fastglm_set_threads_cpp", (DL_FUNC) &_fastglm_fastglm_set_threads_cpp, 1},
+    {"_fastglm_fastglm_note_load_cpp", (DL_FUNC) &_fastglm_fastglm_note_load_cpp, 1},
     {"_fastglm_fastglm_thread_limit_cpp", (DL_FUNC) &_fastglm_fastglm_thread_limit_cpp, 0},
     {"_fastglm_fastglm_has_openmp_cpp", (DL_FUNC) &_fastglm_fastglm_has_openmp_cpp, 0},
     {"_fastglm_fastglm_logical_cores_cpp", (DL_FUNC) &_fastglm_fastglm_logical_cores_cpp, 0},

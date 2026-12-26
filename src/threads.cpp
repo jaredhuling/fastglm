@@ -14,13 +14,23 @@ int fastglm_set_threads_cpp(int n)
     return prev;
 }
 
-// The OpenMP runtime's limit on the number of threads in use at once (set by
-// OMP_THREAD_LIMIT; otherwise a large runtime default), or NA on a serial
-// build. A team larger than the limit cannot be formed.
+// Records the process that loads the package; in_fork is true when that
+// process is itself a forked child. Called once, by .onLoad.
+// [[Rcpp::export]]
+void fastglm_note_load_cpp(bool in_fork)
+{
+    fglm_par::note_load_process(in_fork);
+}
+
+// The limit on the number of threads in use at once: 1 in a forked child
+// whose OpenMP runtime cannot start threads safely, otherwise the runtime's
+// limit (set by OMP_THREAD_LIMIT; a large default when unset), or NA on a
+// serial build. A team larger than the limit cannot be formed.
 // [[Rcpp::export]]
 int fastglm_thread_limit_cpp()
 {
 #ifdef _OPENMP
+    if (fglm_par::fork_needs_one_thread()) return 1;
     const int lim = omp_get_thread_limit();
     if (lim >= 1) return lim;
 #endif

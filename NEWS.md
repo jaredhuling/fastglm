@@ -1,3 +1,13 @@
+# fastglm (development version)
+
+* On Linux, and wherever else fastglm is built with GCC, a forked worker (for
+  example of `parallel::mclapply()`) could wait forever when it used more than
+  one thread after its parent process had used threads. This happened when the
+  worker asked for several threads, and also with the default settings when the
+  worker was the first to load fastglm and another package had used OpenMP
+  threads in the parent. Forked workers now always use one thread in such
+  builds, and a larger request is reduced to 1.
+
 # fastglm 0.1.5
 
 ## CRAN check warnings

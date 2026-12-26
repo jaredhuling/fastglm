@@ -75,6 +75,10 @@ worker (\code{options(fastglm.threads = )} inherited from the parent is
 ignored); a fit run there with a \code{threads} argument uses that count
 for the fit itself. This applies when fastglm was loaded before
 the fork; a worker that first loads fastglm itself uses the default count.
+When fastglm was built with GCC, as it usually is on Linux, a forked worker
+always uses 1 thread and reduces any larger request to 1, because GCC's
+OpenMP library can wait forever when a forked process starts threads after
+its parent has used them.
 Workers of a socket (PSOCK) cluster are new R
 sessions and use the default count unless they call
 \code{fastglm_threads(1)}.
@@ -87,7 +91,8 @@ Functions applied to a fitted model (for example \code{predict()},
 refits for \code{anova()} and \code{drop1()}) use the fit's \code{threads},
 but not more than the session setting at the time of the call: after
 \code{fastglm_threads(1)} they use 1 thread, and in a forked worker they use
-1 thread unless \code{fastglm_threads(n)} is called in the worker.
+1 thread unless \code{fastglm_threads(n)} is called in the worker (always 1
+thread there on a GCC build).
 
 A fit holds its thread setting for the whole call and then restores the
 session setting, so a call to \code{fastglm_threads()} made during a fit (for

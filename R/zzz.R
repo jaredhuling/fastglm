@@ -5,6 +5,9 @@
     ## The process that loaded the package; a process forked from it later
     ## (an mclapply worker) resolves the default to 1 thread.
     .fastglm_state$pid <- Sys.getpid()
+    ## Whether this process is itself such a worker, for the thread limit.
+    fastglm_note_load_cpp(tryCatch(isTRUE(get("isChild", envir = asNamespace("parallel"))()),
+                                   error = function(e) FALSE))
     fastglm_set_threads_cpp(tryCatch(.fastglm_resolve_threads(NULL),
                                      error = function(e) 1L))
 

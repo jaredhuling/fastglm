@@ -95,6 +95,22 @@ test_that("a request above OMP_THREAD_LIMIT is reduced before it reaches OpenMP"
     expect_false(any(grepl("Warning #96|Cannot form a team", out)), info = paste(out, collapse = "\n"))
 })
 
+# Runs f in a forked worker and returns its value; a worker that has not
+# finished after the time limit is stopped and gives "timeout", so that a
+# deadlock fails the test instead of blocking it.
+in_fork <- function(f, limit = 60) {
+    job <- parallel::mcparallel(f())
+    res <- parallel::mccollect(job, wait = FALSE, timeout = limit)
+    if (is.null(res)) {
+        tools::pskill(job$pid, tools::SIGKILL)
+        suppressWarnings(parallel::mccollect(job, wait = TRUE))
+        return("timeout")
+    }
+    # Clears the finished job; it warns when the process has already ended.
+    suppressWarnings(parallel::mccollect(job, wait = TRUE))
+    res[[1L]]
+}
+
 test_that("forked workers use one thread unless they set a count", {
     skip_on_os("windows")
     skip_on_cran()
@@ -124,17 +140,29 @@ test_that("forked workers use one thread unless they set a count", {
              else fastglm(X, y, family = binomial(), method = 2L)
         c(fit = f$threads, team = team(TRUE), session = fastglm_threads()$threads, cxx = cxx)
     }
-    res <- parallel::mclapply(c("default", "set", "explicit"), child, mc.cores = 2L)
-    expect_false(any(vapply(res, inherits, logical(1), "try-error")))
-    names(res) <- c("default", "set", "explicit")
+    res <- lapply(c(default = "default", set = "set", explicit = "explicit"),
+                  function(mode) in_fork(function() child(mode)))
+    for (mode in names(res)) expect_type(res[[mode]], "integer")
+    # A GCC build cannot start threads safely in a forked worker, so there
+    # every request is reduced to 1.
+    k <- if (identical(in_fork(fastglm:::.fastglm_thread_limit), 1L)) 1L else 2L
+    if (Sys.info()[["sysname"]] == "Darwin") expect_identical(k, 2L)
     expect_identical(unname(res$default), c(1L, 1L, 1L, 1L))
-    expect_identical(unname(res$set), c(2L, 2L, 2L, 2L))
-    expect_identical(unname(res$explicit[c("fit", "team", "session")]), c(2L, 2L, 1L))
+    expect_identical(unname(res$set), rep(k, 4L))
+    expect_identical(unname(res$explicit[c("fit", "team", "session")]), c(k, k, 1L))
     # The parent is unchanged.
     expect_identical(fastglm_threads()$threads, 2L)
     team(TRUE)
     fastglm(X, y, family = binomial(), method = 2L)
     expect_identical(team(TRUE), 2L)
+    # A worker that is the first to load fastglm, after its parent has used
+    # threads, finishes with the default count.
+    late <- in_fork(function() {
+        fastglm:::.onLoad(NULL, "fastglm")
+        fastglm(X, y, family = binomial(), method = 2L)$threads
+    })
+    expect_type(late, "integer")
+    if (k == 1L) expect_identical(late, 1L)
 })
 
 test_that("ordinal score and proportional-odds tests use the fit's thread count", {

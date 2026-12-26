@@ -257,6 +257,10 @@ fastglm_set_threads_cpp <- function(n) {
     .Call(`_fastglm_fastglm_set_threads_cpp`, n)
 }
 
+fastglm_note_load_cpp <- function(in_fork) {
+    invisible(.Call(`_fastglm_fastglm_note_load_cpp`, in_fork))
+}
+
 fastglm_thread_limit_cpp <- function() {
     .Call(`_fastglm_fastglm_thread_limit_cpp`)
 }

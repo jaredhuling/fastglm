@@ -88,6 +88,32 @@ inline long& thread_setting_process()
     return pid;
 }
 
+// The process that loaded the package, set by .onLoad through
+// note_load_process(); -1 when the package was loaded inside a forked child.
+inline long& load_process()
+{
+    static long pid = current_process();
+    return pid;
+}
+inline void note_load_process(bool in_fork)
+{
+    load_process() = in_fork ? -1L : current_process();
+}
+
+// True in a forked child when the package uses GCC's OpenMP runtime
+// (libgomp). A child inherits that runtime's record of the parent's threads
+// but not the threads, so a parallel region in the child waits forever once
+// any package has run one in the parent. LLVM's runtime (libomp) resets
+// itself in the child, so clang builds are not restricted.
+inline bool fork_needs_one_thread()
+{
+#if defined(_OPENMP) && defined(__GNUC__) && !defined(__clang__) && !defined(_WIN32)
+    return load_process() != current_process();
+#else
+    return false;
+#endif
+}
+
 // Stores the thread setting for the current process.
 inline void set_thread_setting(int n)
 {
@@ -96,11 +122,12 @@ inline void set_thread_setting(int n)
 }
 
 // The thread setting in effect: the stored setting in the process that
-// stored it, and 1 in a forked child that has not set its own.
+// stored it, and 1 in a forked child that has not set its own or in which
+// more than one thread is not safe.
 inline int effective_thread_setting()
 {
     const int n = thread_setting();
-    if (n <= 1) return 1;
+    if (n <= 1 || fork_needs_one_thread()) return 1;
     return thread_setting_process() == current_process() ? n : 1;
 }
 
