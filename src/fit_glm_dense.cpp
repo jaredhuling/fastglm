@@ -12,6 +12,7 @@
 
 #include <Rcpp.h>
 #include "../inst/include/glm.h"
+#include "glm_xtx.h"
 #include "../inst/include/glm_sparse.h"
 #include <RcppEigen.h>
 #include <memory>
@@ -25,7 +26,7 @@ using Eigen::Map;
 typedef MatrixXd::Index Index;
 
 
-List fastglm(Rcpp::NumericMatrix Xs,
+List fastglm(SEXP Xs,
              Rcpp::NumericVector ys,
              Rcpp::NumericVector weightss,
              Rcpp::NumericVector offsets,
@@ -44,23 +45,22 @@ List fastglm(Rcpp::NumericMatrix Xs,
              int fam_code,
              const fglm::FamilyParams& fam_params, bool inference)
 {
-    const Map<MatrixXd>  X(as<Map<MatrixXd> >(Xs));
     const Map<VectorXd>  y(as<Map<VectorXd> >(ys));
     const Map<VectorXd>  weights(as<Map<VectorXd> >(weightss));
     const Map<VectorXd>  offset(as<Map<VectorXd> >(offsets));
     const Map<VectorXd>  beta_init(as<Map<VectorXd> >(starts));
     const Map<VectorXd>  mu_init(as<Map<VectorXd> >(mus));
     const Map<VectorXd>  eta_init(as<Map<VectorXd> >(etas));
-    Index                n = X.rows();
-    if ((Index)y.size() != n) throw invalid_argument("size mismatch");
-
-    // instantiate fitting class
-    bool is_big_matrix = false;
-
-    std::unique_ptr<glm> glm_solver(new glm(X, y, weights, offset,
-                         var, mu_eta, linkinv, dev_resids,
-                         valideta, validmu, tol, maxit, type,
-                         is_big_matrix, fam_code, fam_params));
+    std::unique_ptr<glm> glm_solver;
+    if (Rf_isNewList(Xs)) {
+        glm_solver = std::make_unique<glm_xtx>(List(Xs), beta_init.size(), y, weights, offset,
+            var, mu_eta, linkinv, dev_resids, valideta, validmu, tol, maxit, type, fam_code, fam_params);
+    } else {
+        const Map<MatrixXd> X(as<Map<MatrixXd> >(Xs));
+        if (y.size() != X.rows()) throw invalid_argument("size mismatch");
+        glm_solver = std::make_unique<glm>(X, y, weights, offset,
+            var, mu_eta, linkinv, dev_resids, valideta, validmu, tol, maxit, type, false, fam_code, fam_params);
+    }
 
     // initialize parameters
     glm_solver->init_parms(beta_init, mu_init, eta_init);
@@ -81,7 +81,7 @@ List fastglm(Rcpp::NumericMatrix Xs,
     int rank           = glm_solver->get_rank();
     bool converged     = glm_solver->get_converged();
 
-    int df = X.rows() - rank;
+    int df = y.size() - rank;
 
     return List::create(_["coefficients"]      = beta,
                         _["se"]                = se,
@@ -112,7 +112,7 @@ static fglm::FamilyParams parse_fam_params(Rcpp::Nullable<Rcpp::NumericVector> f
 }
 
 // [[Rcpp::export]]
-List fit_glm(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::NumericVector weights, Rcpp::NumericVector offset,
+List fit_glm(SEXP x, Rcpp::NumericVector y, Rcpp::NumericVector weights, Rcpp::NumericVector offset,
              Rcpp::NumericVector start, Rcpp::NumericVector mu, Rcpp::NumericVector eta,
              Function var, Function mu_eta, Function linkinv, Function dev_resids,
              Function valideta, Function validmu,
@@ -120,6 +120,9 @@ List fit_glm(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::NumericVector w
              Rcpp::Nullable<Rcpp::NumericVector> fam_params = R_NilValue, bool inference = true)
 {
     fglm::FamilyParams fp = parse_fam_params(fam_params);
+    if (Rf_isNewList(x) && (y.size() != weights.size() || y.size() != offset.size() ||
+                            y.size() != eta.size() || y.size() != mu.size()))
+        stop("invalid XtX solver inputs");
     return fastglm(x, y, weights, offset, start, mu, eta, var, mu_eta, linkinv, dev_resids, valideta, validmu, type, tol, maxit, fam_code, fp, inference);
 }
 

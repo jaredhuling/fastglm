@@ -44,7 +44,12 @@ fastglm.formula <- function(x, data, family = gaussian(), subset, na.action,
     cl$tol <- cl$maxit <- cl$firth <- cl$covariance <- cl$threads <- cl$trace <- NULL
     cl$control <- list(fastmethod = method, tol = tol, maxit = maxit, firth = firth, covariance = covariance,
                        threads = threads, trace = trace)
-    out <- eval(cl, parent.frame())
+    backend <- getOption("fastglm.backend", "native")
+    if (identical(backend, "native")) {
+        out <- eval(cl, parent.frame())
+    } else if (identical(backend, "xtx")) {
+        out <- .xtx_fit(cl, parent.frame(), x, family, contrasts, ...)
+    } else stop("fastglm.backend must be 'native' or 'xtx'.")
     # Functions for glm objects, such as MASS::dropterm() and car::Anova(),
     # refit with glm.fit(control = object$control), which accepts only the
     # fields of glm.control(). Bias-reduced fits keep their own controls, so
@@ -60,16 +65,22 @@ fastglm.formula <- function(x, data, family = gaussian(), subset, na.action,
     out
 }
 
-.prediction_design <- function(object, newdata = NULL, offset = NULL) {
+.prediction_design <- function(object, newdata = NULL, offset = NULL, structured = FALSE) {
     if (is.null(newdata)) {
         x <- object$x
         if (is.null(x) && !is.null(object$terms)) x <- model.matrix(object)
         off <- object$offset
     } else if (!is.null(object$terms)) {
         tt <- delete.response(object$terms)
-        mf <- model.frame(tt, newdata, na.action = na.pass, xlev = object$xlevels)
-        x <- model.matrix(tt, mf, contrasts.arg = object$contrasts)
-        off <- model.offset(mf)
+        if (structured && !length(attr(tt, "offset"))) {
+            x <- XtX::design_matrix(object$x, newdata, na.action = na.pass)
+            off <- NULL
+        } else {
+            mf <- model.frame(tt, newdata, na.action = na.pass, xlev = object$xlevels)
+            x <- if (structured) XtX::design_matrix(tt, mf, contrasts.arg = object$contrasts) else
+                model.matrix(tt, mf, contrasts.arg = object$contrasts)
+            off <- model.offset(mf)
+        }
         if (is.null(offset) && !is.null(object$call$offset)) {
             ext <- eval(object$call$offset, newdata, environment(object$terms))
             off <- if (is.null(off)) ext else off + ext
@@ -107,6 +118,7 @@ fastglm.formula <- function(x, data, family = gaussian(), subset, na.action,
 }
 
 .quad_rows <- function(x, covariance) {
+    if (inherits(x, "xtx_matrix")) return(XtX::quadratic_diagonal(x, covariance))
     out <- numeric(nrow(x))
     .design_blocks(x, function(z, i) out[i] <<- rowSums((z %*% covariance) * z))
     out

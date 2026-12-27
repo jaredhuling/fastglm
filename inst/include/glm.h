@@ -1035,6 +1035,11 @@ protected:
         compute_log_det_XtWX();
     }
 
+    virtual void accumulate_normal_equations()
+    {
+        fglm::accumulate_xtwx_xtwz_fused(X, w, z, XtWX_buf, Xtwz_buf, block_buf, wz_block_buf, -1, &block_pool);
+    }
+
     // much of solve_wls() comes directly
     // from the source code of the RcppEigen package
     virtual void solve_wls(int iter) override
@@ -1057,7 +1062,7 @@ protected:
         // the n*p product W*X. Instead accumulate X'W^2 X and X'W^2 z
         // directly in row blocks (threaded, identical for every thread count).
         if (use_streaming) {
-            fglm::accumulate_xtwx_xtwz_fused(X, w, z, XtWX_buf, Xtwz_buf, block_buf, wz_block_buf, -1, &block_pool);
+            accumulate_normal_equations();
             if (type == 2) {
                 Ch.compute(XtWX_buf.selfadjointView<Lower>());
                 if (Ch.info() != Eigen::Success || Ch.rcond() < 1e-12)
@@ -1377,7 +1382,7 @@ public:
         const fglm::FamilyParams &fam_params_ = fglm::FamilyParams(),
         bool firth_flag = false,
         const PreparedGlmInfo* prepared_ = nullptr) :
-    GlmBase<Eigen::VectorXd, Eigen::MatrixXd>(X_.rows(), X_.cols(),
+    GlmBase<Eigen::VectorXd, Eigen::MatrixXd>(Y_.size(), X_.cols(),
                                                      tol_, maxit_),
                                                      X(X_),
                                                      Y(Y_),
