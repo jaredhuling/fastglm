@@ -470,15 +470,17 @@ static VectorXd spd_factorize_and_solve(int type, const MatrixXd& A,
         llt.compute(A);
         if (llt.info() != Eigen::Success || llt.rcond() < 1e-12)
             Rcpp::stop("Cholesky factorization (LLT) failed; "
-                       "design may be rank-deficient. "
-                       "Streaming mode requires full column rank.");
+                       "the design is rank deficient or nearly so.\n"
+                       "If no column is an exact linear combination of the others,\n"
+                       "method = \"qr\" may succeed.");
         return llt.solve(rhs);
     }
     ldlt.compute(A);
     if (fglm::ldlt_unusable(ldlt))
         Rcpp::stop("Cholesky factorization (LDLT) failed; "
-                   "design may be rank-deficient. "
-                   "Streaming mode requires full column rank.");
+                   "the design is rank deficient or nearly so.\n"
+                   "If no column is an exact linear combination of the others,\n"
+                   "method = \"qr\" may succeed.");
     return ldlt.solve(rhs);
 }
 
@@ -491,15 +493,17 @@ static MatrixXd spd_inverse(int type, const MatrixXd& A)
         Eigen::LLT<MatrixXd> chol(A);
         if (chol.info() != Eigen::Success)
             Rcpp::stop("Cholesky factorization (LLT) failed; "
-                       "design may be rank-deficient. "
-                       "Streaming mode requires full column rank.");
+                       "the design is rank deficient or nearly so.\n"
+                       "If no column is an exact linear combination of the others,\n"
+                       "method = \"qr\" may succeed.");
         return chol.solve(MatrixXd::Identity(p, p));
     }
     Eigen::LDLT<MatrixXd> chol(A);
     if (chol.info() != Eigen::Success)
         Rcpp::stop("Cholesky factorization (LDLT) failed; "
-                   "design may be rank-deficient. "
-                   "Streaming mode requires full column rank.");
+                   "the design is rank deficient or nearly so.\n"
+                   "If no column is an exact linear combination of the others,\n"
+                   "method = \"qr\" may succeed.");
     return chol.solve(MatrixXd::Identity(p, p));
 }
 

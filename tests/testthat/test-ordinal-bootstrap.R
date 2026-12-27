@@ -227,3 +227,22 @@ test_that("ordinal bootstrap aligns omitted rows and preserves exact cluster lab
     expect_identical(numeric$replicates,text$replicates)
     expect_identical(numeric$diagnostics,text$diagnostics)
 })
+
+test_that("bootstrap refits keep threshold-specific slopes", {
+    skip_if_not_installed("MASS")
+    d <- MASS::housing
+    d <- d[rep(seq_len(nrow(d)), d$Freq), ]
+    fit <- fastglm_ordinal(Sat ~ Infl + Type + Cont, d, nonparallel = ~ Cont)
+    for(type in c("parametric", "pairs")) {
+        b <- fastglm_bootstrap(fit, R = 60, type = type, seed = 7103)
+        expect_identical(colnames(b$replicates), names(coef(fit)))
+        expect_true(all(is.finite(b$replicates)))
+        # The two contact slopes are separate parameters in every refit.
+        slopes <- b$replicates[, grep("^nonparallel:", colnames(b$replicates))]
+        expect_identical(ncol(slopes), 2L)
+        expect_true(all(slopes[, 1L] != slopes[, 2L]))
+        # 60 refits give a standard error to within roughly 10%.
+        ratio <- b$std.error / sqrt(diag(vcov(fit)))
+        expect_true(all(ratio > 0.6 & ratio < 1.5))
+    }
+})

@@ -70,6 +70,8 @@
 fastglm_ordinal_streaming <- function(source,n_chunks=NULL,levels=NULL,firth=FALSE,
     link="logit",tol=1e-8,maxit=200L,block.size=2048L,control=list(),nonparallel=NULL,formula=NULL) {
     call <- match.call();call[[1L]] <- quote(fastglm::fastglm_ordinal_streaming)
+    if(!is.null(n_chunks) && !is.numeric(n_chunks))
+        stop("'n_chunks' must be a number of blocks; name the other arguments",call.=FALSE)
     if(!is.null(formula)) source <- .fastglm_formula_source(source,formula)
     # A thread count in 'control' is held for the whole call (every source
     # pass) and is not kept in the fit's optimizer controls.

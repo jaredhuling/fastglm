@@ -150,6 +150,11 @@ fastglm_streaming <- function(chunk_callback, n_chunks = NULL,
                               covariance = c("estimate", "previous"),
                               y = NULL, weights = NULL, offset = NULL, block.size = 100000L,
                               threads = NULL, trace = NULL, formula = NULL) {
+    # A family in second position would otherwise be ignored for a source, and
+    # the default Gaussian model fitted without notice.
+    if (!is.null(n_chunks) && !is.numeric(n_chunks))
+        stop("the second argument is 'n_chunks', a number of blocks; name the family, as in ",
+             "family = poisson()",call.=FALSE)
     if (!is.null(formula)) chunk_callback <- .fastglm_formula_source(chunk_callback, formula)
     method.supplied <- !missing(method)
     threads <- .fastglm_resolve_threads(threads)
@@ -230,7 +235,10 @@ fastglm_streaming <- function(chunk_callback, n_chunks = NULL,
     if(method==0L) {
         initial.qr <- streaming_qr_finish(qr.state)
         if(is.null(start)) start <- initial.qr$coefficients
-    } else if(is.null(start)) start <- tryCatch(drop(solve(a,rhs)),error=function(e) stop("streaming design is rank deficient",call.=FALSE))
+    } else if(is.null(start)) start <- tryCatch(drop(solve(a,rhs)),error=function(e) stop(
+        "the streaming design is rank deficient or nearly so.\n",
+        "If no column is an exact linear combination of the others,\n",
+        "method = \"qr\" may succeed.",call.=FALSE))
     if(length(start)!=p || any(!is.finite(start))) stop("invalid starting coefficients",call.=FALSE)
     # Intercept-only fit as the fallback for an invalid starting step (as in
     # fastglm()), and the totals from this validation pass, which spare the

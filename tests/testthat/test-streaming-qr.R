@@ -124,3 +124,27 @@ test_that("streaming QR leaves automatic defaults and custom callbacks intact", 
     expect_error(fastglm:::streaming_qr_update(x,y,rep(Inf,120)),"finite non-negative")
     expect_error(fastglm:::streaming_qr_update(x,y,rep(-1,120)),"finite non-negative")
 })
+
+test_that("a family in the position of n_chunks is an error, not a Gaussian fit", {
+    set.seed(8841)
+    dat <- data.frame(x=rnorm(60)); dat$y <- rpois(60,exp(.3+.4*dat$x))
+    src <- fastglm_source(function(k) dat[(30*(k-1)+1):(30*k),],2,formula=y~x,prototype=dat)
+    expect_error(fastglm_streaming(src,poisson()),"family = ")
+    expect_error(fastglm_streaming(src,"poisson"),"family = ")
+    expect_error(fastglm_streaming(cbind(1,dat$x),poisson(),y=dat$y),"family = ")
+    expect_error(fastglm_ordinal_streaming(src,c("a","b")),"n_chunks")
+    expect_equal(coef(fastglm_streaming(src,family=poisson())),
+                 coef(glm(y~x,poisson(),dat)),tolerance=1e-7)
+})
+
+test_that("a Cholesky failure for nearly collinear columns points to QR, which fits", {
+    set.seed(8842)
+    dat <- data.frame(u=rnorm(400,62,1.4)); dat$y <- rgamma(400,5,5/exp(1+.01*dat$u))
+    src <- fastglm_source(function(k) dat[(200*(k-1)+1):(200*k),],2,
+                          formula=y~u+I(u^2)+I(u^3),prototype=dat)
+    expect_error(fastglm_streaming(src,family=Gamma("log"),method="llt"),'method = "qr"',fixed=TRUE)
+    qr_fit <- fastglm_streaming(src,family=Gamma("log"),method="qr")
+    centered <- glm(y~I(u-62)+I((u-62)^2)+I((u-62)^3),Gamma("log"),dat)
+    expect_true(qr_fit$converged)
+    expect_equal(unname(predict(qr_fit)),unname(predict(centered)),tolerance=1e-6)
+})

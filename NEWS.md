@@ -21,6 +21,15 @@
   package does not use. On a Mac without gfortran, it stopped with the message
   "library 'emutls_w' not found".
 
+* `fastglm_streaming(source, poisson())` ignored the family and fitted a
+  Gaussian model, because the second argument is `n_chunks`. This is now an
+  error, which asks for `family = poisson()`. `fastglm_ordinal_streaming()`
+  also stops when `n_chunks` is not a number.
+
+* When a streamed fit with a Cholesky method fails because predictors are
+  nearly collinear, the error message now mentions `method = "qr"`, which can
+  often fit the model.
+
 # fastglm 0.1.5
 
 ## CRAN check warnings
