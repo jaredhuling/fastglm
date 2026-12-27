@@ -52,7 +52,9 @@ and warn. `auto` uses the LLT Cholesky after dividing each column of a dense
 design by its largest absolute value, which improves the conditioning of
 \eqn{X'WX}; coefficients and standard errors are returned on the original
 scale. If that factorization is singular or ill-conditioned, `auto` refits
-with the column-pivoted QR decomposition without a warning.}
+with the column-pivoted QR decomposition without a warning.
+The default is 0, or 2 for sparse and `big.matrix` designs, which support
+only 2 and 3.}
 
 \item{tol}{threshold tolerance for convergence. Should be a positive real number}
 
@@ -69,9 +71,8 @@ For `binomial(logit)` this reduces to the familiar
 \eqn{h_i (0.5 - \mu_i) / (\mu_i (1 - \mu_i))}.  Supported for all
 supported unmodified likelihood families on dense, sparse (`dgCMatrix`), and
 `big.matrix` designs, and with any decomposition method.
-Sparse and `big.matrix` paths use lagged leverages from the
-previous IRLS iteration; at convergence the result is identical
-to the exact-leverage dense path.  Convergence is checked on the
+The leverages \eqn{h_i}{h_i} are computed from the weights of the current
+iteration for all of these designs.  Convergence is checked on the
 sup-norm of the coefficient update. Gamma-log fits also check the remaining
 adjusted-score update, so a small step caused by step halving does not
 suffice for convergence.}

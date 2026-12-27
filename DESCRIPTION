@@ -37,6 +37,7 @@ LinkingTo:
     BH,
     bigmemory
 Suggests:
+    assessor,
     glm2,
     knitr,
     rmarkdown,
@@ -44,6 +45,7 @@ Suggests:
     sandwich,
     microbenchmark,
     MASS,
+    Matching,
     statmod,
     logistf,
     brglm2,
@@ -56,6 +58,7 @@ Suggests:
     DBI,
     RSQLite,
     numDeriv,
+    survival,
     nnet,
     VGAM,
     arrow,

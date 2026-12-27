@@ -130,3 +130,16 @@ test_that("unsupported fits and failed profile computations are explicit", {
     expect_true(any(is.na(ci)))
     expect_true(any(grepl("bracketed",attr(ci,"diagnostics")$message)))
 })
+
+test_that("maximum-likelihood profiles under separation have their finite limit", {
+    # The Wald half-width, the first step of the search, is in the thousands
+    # here, and the restricted fit does not converge that far from the estimate.
+    skip_if_not_installed("logistf")
+    data("sex2",package="logistf",envir=environment())
+    formula<-case~age+oc+vic+vicl+vis+dia
+    f<-suppressWarnings(fastglm(formula,data=sex2,family=binomial()))
+    expect_no_warning(ci<-confint(f,"dia",method="profile"))
+    expect_identical(ci[1,2],Inf)
+    restricted<-suppressWarnings(glm(case~age+oc+vic+vicl+vis+offset(ci[1,1]*dia),binomial(),sex2))
+    expect_equal(deviance(restricted)-deviance(f),qchisq(.95,1),tolerance=1e-5)
+})

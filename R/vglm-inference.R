@@ -292,7 +292,8 @@
          ordinary.score.available = TRUE,
          standardized.score = if (length(score)) max(abs(score / sqrt(info))) else 0,
          covariance.condition = if (length(v) && all(is.finite(v))) kappa(v, exact = TRUE) else NA_real_,
-         boundary = isTRUE(object$separation))
+         boundary = isTRUE(object$separation),
+         infinite.estimates = if (is.null(object$infinite.estimates)) character() else object$infinite.estimates)
 }
 
 # ---- Averages, marginal effects, and bootstrap helpers ---------------------

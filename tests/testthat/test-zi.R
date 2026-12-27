@@ -225,3 +225,44 @@ test_that("a log-link zero model whose probabilities approach one keeps them bel
     expect_false(fit$converged)
     expect_true(any(grepl("did not converge", msgs)))
 })
+
+test_that("zero-inflated fits remain usable when the zero component is separated", {
+    skip_if_not_installed("pscl")
+    data("bioChemists", package = "pscl", envir = environment())
+    f <- art ~ fem + mar + kid5 + phd + log1p(ment)
+    # Some zero coefficients are infinite here. The fit formerly stopped with
+    # coefficients near 1e13 at a log likelihood of -1550.2.
+    expect_warning(fit <- fastglm_zi(f, data = bioChemists, dist = "negbin"),
+                   "appear to be infinite")
+    expect_true(fit$converged)
+    expect_gt(as.numeric(logLik(fit)), -1546.7)
+    expect_lt(max(abs(fit$coefficients$zero)), 1e5)
+
+    X <- model.matrix(~ fem + mar + kid5 + phd + log1p(ment), bioChemists)
+    S <- Matrix::Matrix(X, sparse = TRUE)
+    expect_warning(sparse <- fastglm_zi(S, z = S, response = bioChemists$art, dist = "negbin"),
+                   "appear to be infinite")
+    expect_true(sparse$converged)
+    expect_equal(as.numeric(logLik(sparse)), as.numeric(logLik(fit)), tolerance = 1e-6)
+    expect_equal(sparse$coefficients$count, fit$coefficients$count, tolerance = 1e-3)
+})
+
+test_that("the zero-inflated ascent step increases the likelihood direction", {
+    info <- matrix(c(2, 3, 3, 1), 2)      # indefinite
+    u <- c(1, -2)
+    step <- fastglm:::.zi_ascent_step(info, u)
+    expect_true(all(is.finite(step)))
+    expect_gt(sum(u * step), 0)
+    pd <- matrix(c(2, .5, .5, 1), 2)
+    expect_equal(fastglm:::.zi_ascent_step(pd, u), solve(pd, u))
+})
+
+test_that("count models name redundant predictors", {
+    set.seed(515)
+    d <- data.frame(a = rnorm(150), b = rnorm(150))
+    d$twice <- 2 * d$a
+    d$y <- rpois(150, 1.2)
+    expect_error(fastglm_zi(y ~ a + twice | b, data = d), "remove 'twice' in the count component")
+    expect_error(fastglm_hurdle(y ~ a + twice, data = d), "'twice' in the count component; 'twice' in the zero")
+    expect_error(fastglm_truncated(y ~ a + twice, data = subset(d, y > 0)), "remove 'twice'$")
+})

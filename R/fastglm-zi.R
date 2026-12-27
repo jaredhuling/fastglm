@@ -236,7 +236,7 @@ fastglm_zi <- function(formula, data, subset, na.action,
         -1
     }
 
-    res <- fit_glm_zi(
+    res <- .explain_rank(list(count = list(X_count, wt > 0), zero = list(Z_zero, wt > 0)), fit_glm_zi(
         x_count            = X_count,
         z_zero             = Z_zero,
         y                  = as.numeric(Y_resp),
@@ -263,7 +263,7 @@ fastglm_zi <- function(formula, data, subset, na.action,
         linkinv_fun_count  = count_family$linkinv,
         dev_resids_fun_count = count_family$dev.resids,
         valideta_fun_count = count_family$valideta,
-        validmu_fun_count  = count_family$validmu)
+        validmu_fun_count  = count_family$validmu))
 
     cn_count <- colnames(X_count); if (is.null(cn_count)) cn_count <- paste0("xc", seq_len(ncol(X_count)))
     cn_zero  <- colnames(Z_zero);  if (is.null(cn_zero))  cn_zero  <- paste0("xz", seq_len(ncol(Z_zero)))
@@ -318,7 +318,10 @@ fastglm_zi <- function(formula, data, subset, na.action,
     out$vcov.full <- out$vcov
     out$vcov <- out$vcov[seq_len(p_c + p_z), seq_len(p_c + p_z), drop = FALSE]
     if (!out$converged) warning("two-component model did not converge", call. = FALSE)
-    if (any(!is.finite(diag(out$vcov)))) warning("observed information is not positive definite; covariance is unavailable", call. = FALSE)
+    if (any(!is.finite(diag(out$vcov)))) {
+        if (.zi_diverging_zero(coefficients$zero, se$zero)) warning(.zi_diverging_message, call. = FALSE)
+        else warning("observed information is not positive definite; covariance is unavailable", call. = FALSE)
+    }
     if (model && !matrix.fit) out$model <- mf
     if (y)     out$y     <- Y_resp
     # A matrix fit has no terms, so its designs are kept for prediction and
@@ -345,6 +348,14 @@ fastglm_zi <- function(formula, data, subset, na.action,
     } else "not_converged"
     out
 }
+
+# Large coefficients of the zero component without standard errors: the
+# likelihood increases as some of them tend to infinity.
+.zi_diverging_zero <- function(gamma, se)
+    any(!is.finite(se)) && any(abs(gamma) > 10)
+.zi_diverging_message <- paste("some coefficients of the zero component appear to be infinite,",
+    "because the predictors separate the rows with and without additional zeros;",
+    "standard errors are unavailable, and fewer predictors for the zeros may be needed")
 
 #' @export
 coef.fastglm_zi <- function(object, model = c("full", "count", "zero"), ...)

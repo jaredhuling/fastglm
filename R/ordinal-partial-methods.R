@@ -71,7 +71,7 @@ vcov.fastglm_ordinal_partial <- function(object,component=c("all","location","th
     type=c("model","HC0","HC1"),cluster=NULL,cadjust=TRUE,block.size=8192L,...) {
     scope <- .fastglm_scope_fit_threads(object)
     on.exit(scope$restore(), add = TRUE)
-    if(length(list(...))) stop("unused nonparallel covariance arguments",call.=FALSE)
+    if(length(setdiff(...names(),"complete")) || ...length()>length(...names())) stop("unused nonparallel covariance arguments",call.=FALSE)
     component <- match.arg(component);type <- match.arg(type)
     if(type=="model" && !is.null(cluster))
         stop("cluster identifiers require type = 'HC0' or 'HC1'",call.=FALSE)
@@ -159,7 +159,7 @@ print.fastglm_ordinal_partial <- function(x,digits=max(3L,getOption("digits")-3L
 #' @param control numerical controls for profile fitting, as described in
 #'   [fastglm_score_test()].
 #' @export
-confint.fastglm_ordinal_partial <- function(object,parm,level=.95,method=c("wald","profile"),control=list(),...) {
+confint.fastglm_ordinal_partial <- function(object,parm,level=.95,method=c("wald","profile"),control=list(),vcov.=NULL,...) {
     scope <- .fastglm_scope_fit_threads(object)
     on.exit(scope$restore(), add = TRUE)
     # Internal refits are not traced, even under options(fastglm.trace = TRUE).
@@ -170,16 +170,19 @@ confint.fastglm_ordinal_partial <- function(object,parm,level=.95,method=c("wald
     if(!is.numeric(level) || is.complex(level) || length(level)!=1L || !is.finite(level) || level<=0 || level>=1)
         stop("'level' must lie between zero and one",call.=FALSE)
     b <- coef(object);if(missing(parm)) parm <- seq_along(b)
-    if(method=="profile") return(.ordinal_profile_confint(object,parm,level,control))
+    if(method=="profile") {
+        if(!is.null(vcov.)) stop("'vcov.' is only used for Wald intervals",call.=FALSE)
+        return(.ordinal_profile_confint(object,parm,level,control))
+    }
     if(length(control)) stop("nonparallel Wald intervals do not use optimizer controls",call.=FALSE)
     if(is.character(parm)) parm <- match(parm,names(b))
     if(!is.numeric(parm) || is.complex(parm) || anyNA(parm) ||
        any(parm<1 | parm>length(b) | parm!=floor(parm)) || anyDuplicated(parm))
         stop("invalid or duplicated nonparallel parameter selection",call.=FALSE)
-    v <- vcov(object);half <- qnorm((1+level)/2)*sqrt(diag(v))[parm]
+    v <- if(is.null(vcov.)) vcov(object) else .ordinal_summary_covariance(object,vcov.);half <- qnorm((1+level)/2)*sqrt(diag(v))[parm]
     out <- cbind(b[parm]-half,b[parm]+half)
     dimnames(out) <- list(names(b)[parm],paste0(format(100*c((1-level)/2,(1+level)/2),trim=TRUE),"%"))
-    attr(out,"method") <- "Wald with expected Fisher information"
+    attr(out,"method") <- if(is.null(vcov.)) "Wald with expected Fisher information" else "Wald with supplied covariance"
     out
 }
 

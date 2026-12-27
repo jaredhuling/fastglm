@@ -1164,12 +1164,25 @@ List fit_streaming_glm(Function chunk_callback,
         }
     }
 
+    // Bias-reduced fits start with the leverages of the preceding iteration,
+    // which need one pass per iteration. With few events this scheme converges
+    // slowly or not at all: for a group without events the error of the log
+    // probability follows e[k+1] = e[k] - e[k-1], which does not decrease.
+    // When the changes stop contracting, the leverages are computed at the
+    // current estimate from then on, with a second pass per iteration.
+    const bool bounded_predictors = fglm::bounded_firth_predictors(fam.code);
+    bool current_leverages = firth && bounded_predictors;
+    double last_change = std::numeric_limits<double>::infinity();
     if (type!=0 && !safeguarded_gamma) for (iter = 1; iter <= maxit - iteration_offset; ++iter) {
         double std_dev, phi_new = phi_prev;
-        const bool current_information=firth && fglm::bounded_firth_predictors(fam.code);
+        const bool current_information=current_leverages && !constant_information;
+        // Without leverages the first update is unadjusted. It must not end
+        // the fit: from the maximum likelihood estimates it changes nothing.
+        const bool adjusted = A_prev_available || current_information ||
+            fam.code == fglm::FAM_GAUSSIAN_IDENTITY;
         if (firth) {
             if(current_information) {
-                stream_pass(chunk_callback,n_chunks,p,beta,fam,true,&XtWX,&Xtwz,nullptr,nullptr,true);
+                stream_pass(chunk_callback,n_chunks,p,beta,fam,true,&XtWX,&Xtwz,nullptr,nullptr,bounded_predictors);
                 spd_factorize_and_solve(type,XtWX,Xtwz,llt,ldlt);
                 const MatrixXd identity=MatrixXd::Identity(p,p);
                 if(type==2) A_prev=llt.solve(identity); else A_prev=ldlt.solve(identity);
@@ -1222,7 +1235,9 @@ List fit_streaming_glm(Function chunk_callback,
             double beta_change = (beta_new - beta).cwiseAbs().maxCoeff();
             beta = beta_new;
             tracer.iteration(iter, stream_passes, dev_curr, limited ? 1 : 0, "deviance");
-            if (!limited && beta_change < tol && phi_change < tol) { converged = true; break; }
+            if (adjusted && !limited && beta_change < tol && phi_change < tol) { converged = true; break; }
+            if (iter > 3 && beta_change > 0.25 * last_change) current_leverages = true;
+            last_change = beta_change;
         } else if (conv_rule == 0) {
             // Rule 0: behavior of fastglm 0.1.4.
             double dev_new;

@@ -236,9 +236,10 @@ fastglm_threads <- function(n = NULL)
 ## Sets the C++ thread setting for the duration of a call and returns a
 ## function that restores the previous setting. Callers use
 ## restore <- .fastglm_with_threads(threads); on.exit(restore(), add = TRUE)
-.fastglm_with_threads <- function(threads = NULL)
+## resolved = TRUE: threads is already the result of .fastglm_resolve_threads().
+.fastglm_with_threads <- function(threads = NULL, resolved = FALSE)
 {
-    eff <- .fastglm_resolve_threads(threads)
+    eff <- if (resolved) threads else .fastglm_resolve_threads(threads)
     prev <- fastglm_set_threads_cpp(eff)
     function() invisible(fastglm_set_threads_cpp(prev))
 }

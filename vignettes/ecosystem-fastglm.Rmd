@@ -8,239 +8,202 @@ vignette: >
   %\VignetteEncoding{UTF-8}
 ---
 
-```{r setup, include=FALSE}
-knitr::opts_chunk$set(collapse=TRUE, comment="#>", message=FALSE)
-has <- function(pkgs) all(vapply(pkgs, requireNamespace, logical(1), quietly=TRUE))
-has_mass <- has("MASS")
-has_broom <- has_mass && has("broom")
-has_emmeans <- has_mass && has("emmeans")
-has_sandwich <- has_emmeans && has("sandwich")
-has_tidymodels <- has_mass && has(c("parsnip","recipes","workflows","rsample",
-                                    "tune","broom"))
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", message = FALSE)
+has <- function(pkgs) all(vapply(pkgs, requireNamespace, logical(1), quietly = TRUE))
+if (!has(c("MASS", "broom", "emmeans")))
+  knitr::knit_exit("The examples of this vignette require the packages MASS, broom, and emmeans.")
+has_tidymodels <- has(c("parsnip", "recipes", "workflows", "rsample", "tune"))
+two <- function(x) sprintf("%.2f", x)
 ```
 
-fastglm supplies methods for generics of three other packages: `tidy()`, `glance()`, and `augment()` of *broom*; `recover_data()` and `emm_basis()` of *emmeans*; and an engine `"fastglm"` for model types of *parsnip*. Each set of methods is registered when the other package is loaded, and none of these packages is required by fastglm. This vignette carries three datasets from *MASS* through them: days absent from school (`quine`, counts), housing satisfaction (`housing`, ordered and unordered categories), and low birth weight (`birthwt`, a binary outcome). Each code chunk runs only when the packages it uses are installed.
+A fitted model is often passed to other packages, which arrange the coefficients in a table, compare adjusted means between groups, or estimate the accuracy of predictions by cross-validation. *fastglm* provides the methods that *broom*, *emmeans*, and *tidymodels* need for this, for its models of counts and categorical outcomes as well as for generalized linear models. This vignette shows the three packages with two data sets and lists other functions that accept *fastglm* fits.
 
-# Days absent: Poisson and negative binomial fits
+**Packages:** [tables with broom](#eco-broom) · [adjusted means with emmeans](#eco-emmeans) · [categorical outcomes](#eco-categories) · [cross-validation with tidymodels](#eco-tidymodels)
 
-`quine` records the days absent from school of 146 children, with ethnicity (`Eth`), sex (`Sex`), age group (`Age`, four levels), and learner status (`Lrn`). Both models below have the log-linear mean
-$$
-\log \mu_i = x_i^\top\beta .
-$$
-The Poisson model sets $\operatorname{Var}(Y_i)=\mu_i$; the negative binomial model sets $\operatorname{Var}(Y_i)=\mu_i+\mu_i^2/\theta$ and estimates $\theta$ with $\beta$.
+**Reference:** [other functions](#eco-other) · [supported models](#eco-support)
 
-```{r quine-fits, eval=has_mass}
+## School absences {#eco-data}
+
+The `quine` data in *MASS* record the days absent from school in one year for 146 children in Australia. The predictors are ethnicity (`Eth`: Aboriginal or not), sex, age group (`Age`, from primary school, `F0`, to the third form, `F3`), and whether the child was a slow or an average learner (`Lrn`). The numbers of days vary much more than a Poisson model allows, so we use a negative binomial model, which the vignette on [counts](count-firth-fastglm.html) explains.
+
+```{r}
 library(fastglm)
 quine <- MASS::quine
-pois <- fastglm(Days ~ Eth + Sex + Age + Lrn, data=quine, family=poisson())
-nb <- fastglm_nb(Days ~ Eth + Sex + Age + Lrn, data=quine)
-nb$theta
+fit <- fastglm_nb(Days ~ Eth + Sex + Age + Lrn, data = quine)
 ```
 
-`glance()` gives one row per fit. The Poisson residual deviance is more than ten times its residual degrees of freedom, so the Poisson variance is far too small for these data; the negative binomial log likelihood is higher by about 600.
+## Tables of results with broom {#eco-broom}
 
-```{r quine-glance, eval=has_broom, warning=FALSE}
+The function `tidy()` returns the coefficients as a data frame, which is convenient for a report or for combining the results of several models. With `exponentiate = TRUE`, the estimates of this model are ratios of means.
+
+```{r}
 library(broom)
-rbind(poisson=glance(pois)[c("logLik","AIC","deviance","df.residual")],
-      negbin=glance(nb)[c("logLik","AIC","deviance","df.residual")])
+tidy(fit, conf.int = TRUE, exponentiate = TRUE)
 ```
 
-`tidy()` gives the coefficient table, here with Wald limits and exponentiated to the scale of mean ratios:
-
-```{r quine-tidy, eval=has_broom}
-tidy(nb, conf.int=TRUE, exponentiate=TRUE)
+```{r, include = FALSE}
+eth <- subset(tidy(fit, conf.int = TRUE, exponentiate = TRUE), term == "EthN")
 ```
 
-`augment()` adds fitted values, residuals, and the influence measures of `broom::augment.glm()` (`.hat`, `.sigma`, `.cooksd`, `.std.resid`) to the model frame. With `type.predict="response"`, `.fitted` is $\hat\mu_i$:
+The expected number of days absent for children who are not Aboriginal is estimated to be `r two(eth$estimate)` times that of Aboriginal children with the same sex, age group, and type of learner (95% confidence interval `r two(eth$conf.low)` to `r two(eth$conf.high)`). As usual in *broom*, the standard errors refer to the logarithm of the ratio.
 
-```{r quine-augment, eval=has_broom}
-aug <- augment(nb, type.predict="response")
-head(aug)
+The function `glance()` summarizes a model in one row, so several models can be compared in a table.
+
+```{r}
+fit_poisson <- fastglm(Days ~ Eth + Sex + Age + Lrn, data = quine, family = poisson())
+fits <- list(poisson = fit_poisson, `negative binomial` = fit)
+cbind(model = names(fits),
+      do.call(rbind, lapply(fits, function(f) glance(f)[c("logLik", "AIC", "BIC", "nobs")])))
 ```
 
-# Estimated marginal means and contrasts for counts
+The third function, `augment()`, adds the fitted values, residuals, and measures of influence to the data. We use it to find the children whose absences have the greatest influence on the estimates.
 
-The reference grid has one cell for each combination of the factor levels, $2\times2\times4\times2=32$ cells here. For the age group $a$, the estimated marginal mean averages the linear predictor over the cells with that age and returns to the mean scale:
-$$
-\hat m_a=\exp\Big(\frac{1}{|G_a|}\sum_{g\in G_a} x_g^\top\hat\beta\Big),
-$$
-where $G_a$ is the set of grid cells with age $a$. Contrasts are formed on the log scale, so with `type="response"` a pairwise contrast is a ratio of means $\hat m_a/\hat m_b$. Standard errors use the delta method with the covariance of $\hat\beta$, with $\theta$ treated as known (as for `MASS::glm.nb()` fits).
+```{r}
+children <- augment(fit, type.predict = "response")
+children <- children[order(-children$.cooksd), ]
+head(children[c("Days", "Eth", "Sex", "Age", "Lrn", ".fitted", ".cooksd")], 3)
+```
 
-```{r quine-emmeans, eval=has_emmeans, warning=FALSE}
+## Adjusted means with emmeans {#eco-emmeans}
+
+The coefficients for the age groups compare each group with the youngest. The package *emmeans* estimates an adjusted mean for each group and compares all pairs of groups. We first describe how an adjusted mean is calculated, since the averaging affects its interpretation.
+
+### Definition of an adjusted mean
+
+The function `emmeans()` constructs a grid with one cell for each combination of the factors, here $2\times 2\times 4\times 2=32$ cells. The adjusted mean of an age group is the average of the linear predictor over the eight cells with that age, transformed to the scale of the outcome. The calculation for the youngest group is as follows.
+
+```{r}
 library(emmeans)
-age_nb <- emmeans(nb, "Age", type="response")
-age_nb
-pairs(age_nb)
+grid <- expand.grid(Eth = levels(quine$Eth), Sex = levels(quine$Sex),
+                    Age = levels(quine$Age), Lrn = levels(quine$Lrn))
+grid$log_mean <- predict(fit, grid, type = "link")
+exp(mean(grid$log_mean[grid$Age == "F0"]))
+age <- emmeans(fit, "Age", type = "response")
+age
 ```
 
-The Poisson fit is a `glm` object, which *emmeans* handles through its own `glm` support. Its means differ somewhat from those of the negative binomial fit, and its standard errors are a quarter to a third as large, because they use $\operatorname{Var}(Y_i)=\mu_i$:
+The result agrees with the first row. Each cell has the same weight, although `r c("no","one","two","three","four")[1 + sum(xtabs(~ Eth + Sex + Age + Lrn, quine) == 0)]` of the 32 cells contain no children. The adjusted means thus describe a population in which the sexes, ethnic groups, and types of learners are equally common. Because the average is taken on the log scale, they are geometric means of the expected numbers in the cells. If the averages should refer to the children in the study instead, `fastglm_average()` averages the predicted days over the observed data.
 
-```{r quine-emmeans-poisson, eval=has_emmeans}
-age_pois <- emmeans(pois, "Age", type="response")
-data.frame(Age=levels(quine$Age),
-           mean_poisson=summary(age_pois)$rate, mean_negbin=summary(age_nb)$response,
-           se_poisson=summary(age_pois)$SE, se_negbin=summary(age_nb)$SE)
+```{r}
+youngest <- transform(quine, Age = factor("F0", levels = levels(Age)))
+fastglm_average(fit, newdata = youngest)
 ```
 
-Any covariance of the coefficients can replace the model-based one through the `vcov.` argument. The sandwich covariance of the negative binomial fit (HC0, the default of `sandwich::vcovHC()` for fastglm count models) gives standard errors that do not rely on the variance function:
+### Comparisons between groups
 
-```{r quine-emmeans-sandwich, eval=has_sandwich}
-emmeans(nb, "Age", type="response", vcov.=sandwich::vcovHC(nb))
+Differences between adjusted means on the log scale are ratios of means after transformation. The function `pairs()` compares all pairs and adjusts the p-values for the number of comparisons with the method of Tukey.
+
+```{r}
+pairs(age)
 ```
 
-Comparisons with a control group use the same interface; here each age group is compared with the youngest (`F0`):
-
-```{r quine-emmeans-control, eval=has_emmeans}
-contrast(age_nb, "trt.vs.ctrl")
+```{r, include = FALSE}
+age_pairs <- as.data.frame(pairs(age))
+pair <- function(name) age_pairs[age_pairs$contrast == name, ]
 ```
 
-# Ordered satisfaction: cumulative-link probabilities
+Children in the first form (`F1`) are estimated to miss `r two(pair("F1 / F2")$ratio)` times as many days as those in the second form (p = `r two(pair("F1 / F2")$p.value)`) and `r two(pair("F1 / F3")$ratio)` times as many as those in the third form (p = `r sprintf("%.3f", pair("F1 / F3")$p.value)`). The other differences are less certain. Comparisons with the youngest group only are obtained with `contrast(age, "trt.vs.ctrl")`.
 
-`housing` gives the satisfaction (`Sat`: low, medium, high) of 1681 residents, recorded as frequencies (`Freq`) in 72 cells defined by perceived influence (`Infl`), housing type (`Type`), and contact with other residents (`Cont`). The proportional odds model is
-$$
-P(Y_i\le j\mid x_i)=F(\alpha_j-x_i^\top\beta),\qquad j=1,2,
-$$
-with $F$ the logistic distribution function and cutpoints $\alpha_1<\alpha_2$, so that
-$$
-P(Y_i=j\mid x_i)=F(\alpha_j-x_i^\top\beta)-F(\alpha_{j-1}-x_i^\top\beta),
-$$
-with $\alpha_0=-\infty$ and $\alpha_3=\infty$. The frequencies enter as weights.
+### Robust standard errors
 
-```{r housing-ordinal, eval=has_mass}
-housing <- MASS::housing
-ord <- fastglm_ordinal(Sat ~ Infl + Type + Cont, data=housing, weights=Freq)
+The argument `vcov.` replaces the covariance of the coefficients, for example by the robust covariance from `fastglm_vcov()`. It does not require the variance of the negative binomial model to be correct. A [clustered covariance](clustered-fastglm.html) is used in the same way.
+
+```{r}
+emmeans(fit, "Age", type = "response", vcov. = fastglm_vcov(fit))
 ```
 
-```{r housing-ordinal-tidy, eval=has_broom}
-tidy(ord)
-glance(ord)
+## Categorical outcomes {#eco-categories}
+
+For models of categorical outcomes, the adjusted means are probabilities. The `housing` data in *MASS* contain the satisfaction of 1,681 residents of Copenhagen with their housing (low, medium, or high). The predictors are their perceived influence on the management (`Infl`), the type of housing, and their contact with other residents. Each row represents `Freq` residents. We fit a proportional odds model, described in the vignette on [ordered outcomes](ordinal-fastglm.html).
+
+```{r}
+fit_ordinal <- fastglm_ordinal(Sat ~ Infl + Type + Cont, data = MASS::housing,
+                               weights = Freq)
+satisfaction <- emmeans(fit_ordinal, ~ Sat | Infl, mode = "prob")
+satisfaction
 ```
 
-The modes of *emmeans* for ordinal fits are those it provides for `MASS::polr()`. With `mode="prob"`, the grid gains the outcome category as a factor, and each estimate is a category probability averaged over the grid cells:
-
-```{r housing-ordinal-prob, eval=has_emmeans}
-emmeans(ord, ~ Sat | Infl, mode="prob")
+```{r, include = FALSE}
+sat <- as.data.frame(satisfaction)
+high <- function(infl) two(sat$prob[sat$Sat == "High" & sat$Infl == infl])
 ```
 
-With `mode="mean.class"`, the estimate is the mean category number $\sum_j j\,P(Y=j\mid x)$, averaged over the grid, which places the three influence levels on one scale:
+With `mode = "prob"`, the outcome becomes a further factor of the grid. The adjusted probability of high satisfaction is `r high("Low")` for residents with low influence and `r high("High")` for those with high influence. The argument `mode = "mean.class"` returns the average category number instead, which gives one value per group. For [unordered categories](multinom-fastglm.html), fits from `fastglm_multinom()` also support `mode = "prob"`.
 
-```{r housing-ordinal-mean, eval=has_emmeans}
-pairs(emmeans(ord, "Infl", mode="mean.class"))
-```
+For both types of models, `augment()` from *broom* adds one column with the predicted probability of each category.
 
-The covariance of an ordinal fit is the inverse of the expected information, while `MASS::polr()` and `ordinal::clm()` use the observed information, so these standard errors can differ from theirs by a few percent.
+## Cross-validation with tidymodels {#eco-tidymodels}
 
-`augment()` keeps the matrix column `.fitted` of category probabilities and adds one column `.prob_<level>` per category:
+The packages of *tidymodels* separate the description of a model from the function that fits it, which is called the engine. After *fastglm* and *parsnip* have been loaded, `"fastglm"` is available as an engine for `linear_reg()`, `logistic_reg()`, and `multinom_reg()`. It is also available for `poisson_reg()` if *poissonreg* is loaded, and for `ordinal_reg()` if *ordered* is loaded.
 
-```{r housing-ordinal-augment, eval=has_broom}
-head(augment(ord)[c("Sat","Infl","Type","Cont",".prob_Low",".prob_Medium",".prob_High",".class")], 3)
-```
+We predict whether an infant has a low birth weight in the `birthwt` data, which are introduced in the [quick guide](fastglm.html). In *tidymodels*, a binary outcome is a factor. The model describes the probability of the second level, here a normal weight, as with the `"glm"` engine.
 
-# Unordered satisfaction: multinomial probabilities
-
-Treating `Sat` as unordered gives the baseline-category logit model, with low satisfaction as the reference category:
-$$
-P(Y_i=k\mid x_i)=\frac{\exp(x_i^\top\beta_k)}{\sum_{l=1}^{3}\exp(x_i^\top\beta_l)},\qquad \beta_1=0 .
-$$
-This model has a separate coefficient vector for each non-reference category, 14 coefficients in all against 8 parameters for the proportional odds model.
-
-```{r housing-multinom, eval=has_mass}
-housing_unordered <- transform(housing, Sat=factor(Sat, ordered=FALSE))
-mn <- fastglm_multinom(Sat ~ Infl + Type + Cont, data=housing_unordered,
-                       weights=Freq)
-```
-
-```{r housing-multinom-broom, eval=has_broom}
-glance(mn)
-head(augment(mn)[c("Sat","Infl",".prob_Low",".prob_Medium",".prob_High",".class")], 3)
-```
-
-The *emmeans* modes are those of `nnet::multinom()`: `"prob"` (the default) and `"latent"`.
-
-```{r housing-multinom-prob, eval=has_emmeans}
-sat_mn <- emmeans(mn, ~ Sat | Infl, mode="prob")
-sat_mn
-```
-
-These probabilities are close to those of the proportional odds model (the largest difference is below), and the proportional odds model, with 6 fewer parameters, has the lower AIC:
-
-```{r housing-compare, eval=has_emmeans}
-sat_ord <- emmeans(ord, ~ Sat | Infl, mode="prob")
-max(abs(summary(sat_mn)$prob - summary(sat_ord)$prob))
-AIC(ord, mn)
-```
-
-A contrast within each category compares the influence levels on the probability scale; here, each level is compared with low influence:
-
-```{r housing-multinom-contrast, eval=has_emmeans}
-contrast(emmeans(mn, ~ Infl | Sat, mode="prob"), "trt.vs.ctrl")
-```
-
-The degrees of freedom of 14 follow the convention of `nnet::multinom()` in *emmeans* (the number of coefficients).
-
-# Logistic regression in a tidymodels workflow
-
-`birthwt` records whether each of 189 infants weighed less than 2.5 kg at birth (`low`), with the mother's age, weight (`lwt`), race, smoking status, number of previous premature labors (`ptl`), hypertension (`ht`), and uterine irritability (`ui`). The logistic model is
-$$
-\operatorname{logit} P(Y_i=\text{normal}\mid x_i)=x_i^\top\beta .
-$$
-As with the `"glm"` engine, the model is for the probability of the second level of the outcome factor. With the levels `low` and `normal`, *yardstick* treats the first level, `low`, as the event.
-
-```{r birthwt-data, eval=has_tidymodels}
-bw <- MASS::birthwt
-bw <- data.frame(
-    low=factor(bw$low, levels=c(1, 0), labels=c("low", "normal")),
-    age=bw$age, lwt=bw$lwt, ptl=bw$ptl,
-    race=factor(bw$race, labels=c("white", "black", "other")),
-    smoke=factor(bw$smoke, labels=c("no", "yes")),
-    ht=factor(bw$ht, labels=c("no", "yes")),
-    ui=factor(bw$ui, labels=c("no", "yes")))
-```
-
-A recipe codes the factors as indicator columns, and `set_engine("fastglm")` selects fastglm for `logistic_reg()`:
-
-```{r birthwt-workflow, eval=has_tidymodels, warning=FALSE}
+```{r, eval = has_tidymodels}
 library(parsnip)
-library(recipes)
 library(workflows)
-rec <- recipe(low ~ ., data=bw) |>
-    step_dummy(all_nominal_predictors())
-wf <- workflow() |>
-    add_recipe(rec) |>
-    add_model(logistic_reg() |> set_engine("fastglm"))
-wf_fit <- fit(wf, data=bw)
-tidy(extract_fit_engine(wf_fit))
-head(predict(wf_fit, bw, type="prob"), 3)
+births <- with(MASS::birthwt, data.frame(
+  weight = factor(low, levels = c(1, 0), labels = c("low", "normal")),
+  age, lwt, race = factor(race), smoke, ptl, ht, ui))
+model <- logistic_reg() |> set_engine("fastglm")
+births_workflow <- workflow() |>
+  add_formula(weight ~ .) |>
+  add_model(model)
+births_fit <- fit(births_workflow, data = births)
+head(predict(births_fit, births, type = "prob"), 3)
 ```
 
-The coefficients are on the log odds of a normal birth weight, so a negative coefficient, as for smoking, lowers the probability of a normal weight. `extract_fit_engine()` returns the fastglm fit, with all of its methods. Engine arguments are given to `set_engine()`: `method` (the decomposition), `firth=TRUE` for mean bias reduction, `link`, and `threads`. An engine fit uses one thread unless `threads` is given, since resampling and tuning can run several fits at once in separate processes.
+The function `extract_fit_engine()` returns the *fastglm* fit, to which all functions of this package apply. In cross-validation, the data are divided into parts, and each part is predicted by a model fitted to the others. The accuracy then refers to observations that were not used for fitting.
 
-Five-fold cross-validation, stratified by the outcome, estimates out-of-sample accuracy, the Brier score, and the area under the ROC curve:
-
-```{r birthwt-resamples, eval=has_tidymodels, warning=FALSE}
+```{r, eval = has_tidymodels, warning = FALSE}
 library(rsample)
 library(tune)
-set.seed(2)
-folds <- vfold_cv(bw, v=5, strata=low)
-res <- fit_resamples(wf, folds)
-collect_metrics(res)
+set.seed(6203)
+folds <- vfold_cv(births, v = 10, strata = weight)
+accuracy <- collect_metrics(fit_resamples(births_workflow, folds))
+accuracy[c(".metric", "mean", "std_err")]
 ```
 
-The same resamples with the `"glm"` engine give the same metrics, to rounding error:
-
-```{r birthwt-glm, eval=has_tidymodels, warning=FALSE}
-wf_glm <- update_model(wf, logistic_reg() |> set_engine("glm"))
-res_glm <- fit_resamples(wf_glm, folds)
-max(abs(collect_metrics(res)$mean - collect_metrics(res_glm)$mean))
+```{r, eval = has_tidymodels, include = FALSE}
+metric <- function(m) accuracy$mean[accuracy$.metric == m]
 ```
 
-A bias-reduced fit changes only the engine argument:
+`r if (has_tidymodels) paste0("The area under the ROC curve is ", two(metric("roc_auc")), ", where 0.5 corresponds to predictions without any information and 1 to a perfect separation of the two groups. The proportion of correct predictions, ", two(metric("accuracy")), ", is hardly larger than the proportion of infants with a normal weight, ", two(mean(births$weight == "normal")), ", which would result from predicting a normal weight for each infant. The predictors thus have a limited ability to identify infants with a low birth weight.")`
 
-```{r birthwt-firth, eval=has_tidymodels, warning=FALSE}
-wf_firth <- update_model(wf, logistic_reg() |> set_engine("fastglm", firth=TRUE))
-coef(extract_fit_engine(fit(wf_firth, data=bw)))
+Arguments of `fastglm()` are given to `set_engine()`. The next call uses [bias reduction](firth-fastglm.html), which can be useful in cross-validation because a category may be missing from some of the parts.
+
+```{r, eval = has_tidymodels, warning = FALSE}
+reduced <- update_model(births_workflow,
+                        logistic_reg() |> set_engine("fastglm", firth = TRUE))
+collect_metrics(fit_resamples(reduced, folds))[c(".metric", "mean", "std_err")]
 ```
 
-# Marginal effects with marginaleffects
+Each fit uses one thread unless `threads` is given to `set_engine()`, because *tidymodels* can itself run several fits at the same time.
 
-Support for fastglm fits in *marginaleffects* is being contributed to that package. Until it is available there, `fastglm_marginal_effects()` and `fastglm_average()` compute average marginal effects and averaged predictions, with delta-method standard errors, for GLMs, count, two-part, ordinal, and multinomial fits, including streamed fits.
+## Other functions {#eco-other}
+
+Fits from `fastglm()` with a formula, and from `glm()` with `method = fastglm_fit`, have the class `glm`. Functions written for such objects usually accept them. The following functions have been compared with the results for `glm()` or are tested with the package.
+
+| Package | Functions | Models |
+|:--|:--|:--|
+| *stats* | `anova()`, `drop1()`, `add1()`, `step()`, `plot()`, `cooks.distance()` | GLMs |
+| *MASS* | `stepAIC()`, `dropterm()` | GLMs |
+| *car* | `Anova()` | GLMs |
+| *sandwich* | `vcovHC()` | GLMs, count and two-part models |
+| *marginaleffects* | `avg_comparisons()`, `avg_predictions()` | GLMs |
+
+For models that *marginaleffects* does not support, `fastglm_average()` and `fastglm_marginal_effects()` calculate average predictions, their differences, and average marginal effects.
+
+## Supported models {#eco-support}
+
+The methods for *broom* apply to each type of model in the package, and those for *emmeans* to each model fitted with a formula and data in memory. The argument `mode` of `emmeans()` selects the quantity that is averaged.
+
+| Fit | `mode` in `emmeans()` | Model in *tidymodels* |
+|:--|:--|:--|
+| `fastglm()` | none | `linear_reg()`, `logistic_reg()`, `poisson_reg()` |
+| `fastglm_nb()` | none | |
+| `fastglm_truncated()` | `"response"`, `"count"`, `"link"` | |
+| `fastglm_hurdle()`, `fastglm_zi()` | `"response"`, `"count"`, `"zero"`, `"prob0"` | |
+| `fastglm_twopart()` | `"response"`, `"zero"`, `"positive"` | |
+| `fastglm_ordinal()` | `"latent"`, `"prob"`, `"mean.class"`, and others | `ordinal_reg()` |
+| `fastglm_multinom()` | `"prob"`, `"latent"` | `multinom_reg()` |

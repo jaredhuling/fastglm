@@ -1,5 +1,8 @@
 url: https://jaredhuling.org/fastglm/
 
+redirects:
+- ["articles/fastglm-overview.html", "articles/fastglm.html"]
+
 reference:
 - title: Generalized linear models
   contents:
@@ -89,8 +92,11 @@ articles:
 - title: Getting started
   navbar: Getting started
   contents:
-  - fastglm-overview
   - fastglm
+- title: Inference
+  navbar: Inference
+  contents:
+  - clustered-fastglm
 - title: Models
   navbar: Models
   contents:

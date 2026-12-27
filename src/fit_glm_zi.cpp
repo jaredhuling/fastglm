@@ -186,6 +186,24 @@ static double obs_loglik(int dist_code, int zero_fam_code, double theta,
 }
 
 // ---------------------------------------------------------------------------
+// Range of eta_z within which pi = g_z^{-1}(eta_z) differs from 0 and 1 by more
+// than rounding error. When the zero component is separated (the likelihood
+// increases as some of its coefficients tend to infinity), the M-step and the
+// extrapolation can move eta_z far beyond this range, where the information
+// about gamma is numerically zero and no later step can recover. The steps
+// before the Newton finish are therefore kept inside it. The log link has the
+// constraint eta_z < 0 instead, which its own step checks handle.
+// ---------------------------------------------------------------------------
+static bool zero_eta_in_range(int zero_fam_code, const VecRef& eta_z)
+{
+    if (zero_fam_code == fglm::FAM_BINOMIAL_LOG) return true;
+    double lo = -30.0, hi = 30.0;
+    if (zero_fam_code == fglm::FAM_BINOMIAL_PROBIT) { lo = -7.5; hi = 7.5; }
+    else if (zero_fam_code == fglm::FAM_BINOMIAL_CLOGLOG) hi = 3.4;
+    return eta_z.allFinite() && eta_z.minCoeff() >= lo && eta_z.maxCoeff() <= hi;
+}
+
+// ---------------------------------------------------------------------------
 // Full analytical score vector.
 // ---------------------------------------------------------------------------
 static VectorXd full_score(int dist_code, int zero_fam_code,
@@ -459,10 +477,32 @@ List fit_glm_zi(
             Map<VectorXd>(mu_z_warm.data(), n),
             Map<VectorXd>(eta_z_warm.data(), n));
         gamma_solver.solve(maxit, false);
+        const VectorXd gamma_old = gamma, eta_z_old = eta_z;
         gamma = gamma_solver.get_beta();
         eta_z = gamma_solver.get_eta();
+        // Shorten a step that leaves the usable range of eta_z. The objective
+        // of this M-step is concave in gamma for the logit, probit and cloglog
+        // links, so a shorter step still does not decrease the likelihood.
+        const bool old_in_range = zero_eta_in_range(zero_fam_code, eta_z_old);
+        if (old_in_range && !zero_eta_in_range(zero_fam_code, eta_z)) {
+            const VectorXd gamma_new = gamma;
+            bool ok = false;
+            double frac = 0.5;
+            if (gamma_new.allFinite()) {
+                for (int half = 0; half < 60 && !ok; ++half, frac *= 0.5) {
+                    gamma = gamma_old + frac * (gamma_new - gamma_old);
+                    eta_z = lin_pred(Z, gamma, OffZ);
+                    ok = zero_eta_in_range(zero_fam_code, eta_z);
+                }
+            }
+            if (!ok) { gamma = gamma_old; eta_z = eta_z_old; }
+        }
         gamma_warm = gamma;
-        mu_z_warm  = gamma_solver.get_mu();
+        {
+            ArrayXd eta_arr = eta_z.array(), mu_arr(n);
+            fglm::linkinv(zero_fam_code, fp_gamma, eta_arr, mu_arr);
+            mu_z_warm = mu_arr.matrix();
+        }
         eta_z_warm = eta_z;
         mu_z_warm  = mu_z_warm.array().max(1e-6).min(1.0 - 1e-6);
 
@@ -586,7 +626,7 @@ List fit_glm_zi(
                                        (dist_code == 1 ? theta : 1.0),
                                        Y, mu_c, eta_z, W, tau);
             ++evaluations;
-            if (std::isfinite(ll_try) && ll_try >= ll2) {
+            if (std::isfinite(ll_try) && ll_try >= ll2 && zero_eta_in_range(zero_fam_code, eta_z)) {
                 ll = ll_try;
                 sq_accepted = true;
             } else {
@@ -684,10 +724,34 @@ List fit_glm_zi(
                 m = pt;
                 chol.compute(I.topLeftCorner(m, m));
             }
-            if (chol.info() != Eigen::Success) break;
-            const VectorXd step = chol.solve(s.head(m));
+            // The mixture likelihood need not be concave, so the information can
+            // be indefinite away from a maximum. The step then uses the matrix
+            // with the absolute values of the eigenvalues of the information
+            // (scaled to unit diagonal), which gives an ascent direction.
+            // Convergence is certified only with a positive definite information.
+            // With the log link the maximum can be on the boundary pi = 1, where
+            // the score is not defined, so the iterations stop there instead.
+            const bool definite = chol.info() == Eigen::Success;
+            if (!definite && zero_fam_code == fglm::FAM_BINOMIAL_LOG) break;
+            VectorXd step;
+            if (definite) {
+                step = chol.solve(s.head(m));
+            } else {
+                const VectorXd dg = I.topLeftCorner(m, m).diagonal().cwiseAbs();
+                const double top = dg.maxCoeff();
+                if (!(top > 0)) break;
+                const VectorXd sc = dg.cwiseMax(1e-12 * top).cwiseSqrt().cwiseInverse();
+                Eigen::SelfAdjointEigenSolver<MatrixXd> es(
+                    MatrixXd(sc.asDiagonal() * I.topLeftCorner(m, m) * sc.asDiagonal()));
+                if (es.info() != Eigen::Success) break;
+                const VectorXd ev = es.eigenvalues().cwiseAbs();
+                const VectorXd rot = es.eigenvectors().transpose() * sc.cwiseProduct(s.head(m));
+                step = sc.cwiseProduct(es.eigenvectors() *
+                    rot.cwiseQuotient(ev.cwiseMax(1e-6 * ev.maxCoeff())));
+            }
+            if (!step.allFinite()) break;
             em_decrement = s.head(m).dot(step);
-            const bool small = std::isfinite(em_decrement) && em_decrement / (0.1 + std::abs(2 * ll)) < em_tol;
+            const bool small = definite && std::isfinite(em_decrement) && em_decrement / (0.1 + std::abs(2 * ll)) < em_tol;
             if (small && certified) break;      // after the polishing step below
             if (k == newton_max) { certified = small; break; }
             // Once certified, take one more (polishing) Newton step: near the

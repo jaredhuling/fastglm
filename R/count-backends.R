@@ -824,6 +824,17 @@
     }
     gamma
 }
+# Newton step with the absolute values of the eigenvalues of an indefinite
+# information matrix, scaled to unit diagonal.
+.zi_ascent_step <- function(info,u) {
+    d <- abs(diag(info));top <- max(d)
+    if(!is.finite(top) || top<=0) return(NULL)
+    s <- 1/sqrt(pmax(d,1e-12*top))
+    e <- tryCatch(eigen((info+t(info))/2*tcrossprod(s),symmetric=TRUE),error=function(e) NULL)
+    if(is.null(e)) return(NULL)
+    v <- pmax(abs(e$values),1e-6*max(abs(e$values)))
+    s*drop(e$vectors%*%(crossprod(e$vectors,s*u)/v))
+}
 .count_backend_zi <- function(x,response=NULL,z=NULL,weights=NULL,offset=NULL,dist="poisson",
                               link="logit",init.theta=NULL,em.tol=1e-8,em.maxit=100L,
                               tol=1e-9,maxit=100L,theta.tol=1e-8,theta.maxit=100L,block.size=8192L) {
@@ -887,10 +898,15 @@
         u <- blocks(function(a,s) s+colSums(.count_score(obj,.count_normalize_block(a,TRUE),par)),numeric(length(par)))
         info <- blocks(function(a,s) s+.count_information_block(obj,.count_normalize_block(a,TRUE),par),
             matrix(0,length(par),length(par)))
+        if(any(!is.finite(info)) || any(!is.finite(u))) break
         r <- tryCatch(chol(info),error=function(e) NULL)
-        if(is.null(r) || any(!is.finite(info))) break
-        step <- drop(chol2inv(r)%*%u);decrement <- sum(u*step)
-        if(decrement/(0.1+abs(2*ll))<em.tol) {
+        # Away from a maximum the information of the mixture can be indefinite;
+        # .zi_ascent_step() then gives an ascent direction, as in the dense
+        # fitter. Only a positive definite information certifies convergence.
+        step <- if(is.null(r)) {if(link!="log") .zi_ascent_step(info,u)} else drop(chol2inv(r)%*%u)
+        if(is.null(step) || any(!is.finite(step))) break
+        decrement <- sum(u*step)
+        if(!is.null(r) && decrement/(0.1+abs(2*ll))<em.tol) {
             # The maximum can lie in the zero-inflated Poisson limit, where the
             # log-theta profile is flat and increasing: try theta at its cap.
             if(nb && !boundary && theta>1e4 && u[length(u)]>0) {
@@ -950,6 +966,7 @@
     }
     class(out) <- "fastglm_zi"
     if(!converged) warning("two-component model did not converge",call.=FALSE)
+    if(!boundary && .zi_diverging_zero(gamma,se[pc+seq_len(pz)])) warning(.zi_diverging_message,call.=FALSE)
     if(boundary) warning("theta is at its upper bound: the log likelihood is highest in the zero-inflated Poisson limit (theta = Inf); regular mixture covariance is unavailable",call.=FALSE)
     out
 }

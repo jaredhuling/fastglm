@@ -96,9 +96,13 @@ test_that("Poisson sqrt information respects the derivative floor", {
     y <- numeric(40L)
     family <- poisson("sqrt")
     callback <- function(k) list(X = X, y = y)
-    expect_warning(sparse <- fastglm(Matrix::Matrix(X, sparse = TRUE), y, family,
-                     start = 1e-18, method = 2L, firth = TRUE), "numerically 0")
+    sparse <- fastglm(Matrix::Matrix(X, sparse = TRUE), y, family,
+                      start = 1e-18, method = 2L, firth = TRUE)
     streamed <- fastglm_streaming(callback, 1L, family, start = 1e-18, firth = TRUE)
+    # The adjusted equation -2*n*eta + h/(2*eta) = 0 with h = 1/n in each row
+    # gives eta = 1/sqrt(4*n); the unadjusted solution is zero.
+    for (fit in list(sparse, streamed))
+        expect_equal(unname(coef(fit)), 1/sqrt(4*40), tolerance = 1e-7)
     for (fit in list(sparse, streamed)) {
         eta <- drop(X %*% coef(fit))
         working <- pmax(2*eta, .Machine$double.eps)^2 / eta^2
@@ -130,5 +134,59 @@ test_that("big.matrix Firth information caches retain weighted results", {
             expect_equal(fit$dispersion, dense$dispersion, tolerance = 2e-7)
             expect_equal(unname(fit$cov.unscaled), unname(dense$cov.unscaled), tolerance = 2e-10)
         }
+    }
+})
+
+test_that("bias-reduced fits do not stop at a start that solves the unadjusted equations", {
+    skip_if_not_installed("bigmemory")
+    set.seed(7304)
+    n <- 60L
+    X <- cbind(1, matrix(rnorm(2L*n), n))
+    eta <- drop(X %*% c(.5, .5, -.3))
+    chunk <- function(k) list(X = X[seq(k, n, 3L), ], y = y[seq(k, n, 3L)])
+    outcomes <- list(
+        list(binomial(), rbinom(n, 1L, plogis(eta))),
+        list(poisson(), rpois(n, exp(eta))),
+        list(poisson("sqrt"), rpois(n, (2 + eta)^2)),
+        list(Gamma("log"), rgamma(n, 3, 3/exp(eta))))
+    for (outcome in outcomes) {
+        family <- outcome[[1L]]; y <- outcome[[2L]]
+        start <- unname(coef(fastglm(X, y, family = family, tol = 1e-12)))
+        dense <- unname(coef(fastglm(X, y, family = family, firth = TRUE, tol = 1e-11)))
+        expect_gt(max(abs(start - dense)), 1e-4)
+        fits <- list(
+            fastglm(Matrix::Matrix(X, sparse = TRUE), y, family = family, firth = TRUE,
+                    start = start, method = 2L),
+            fastglm(bigmemory::as.big.matrix(X), y, family = family, firth = TRUE,
+                    start = start, method = 2L),
+            fastglm_streaming(chunk, 3L, family = family, firth = TRUE, start = start))
+        for (fit in fits) expect_equal(unname(coef(fit)), dense, tolerance = 1e-6)
+    }
+})
+
+test_that("bias reduction converges in all backends when a group has no events", {
+    skip_if_not_installed("bigmemory")
+    set.seed(518)
+    n <- 1200L
+    g <- factor(rep(1:6, length.out = n))
+    y <- rbinom(n, 1L, .05)
+    y[g == 1] <- 0
+    X <- model.matrix(~ g)
+    chunk <- function(k) list(X = X[seq(k, n, 4L), ], y = y[seq(k, n, 4L)])
+    # The model is saturated in the groups, so the solution adds one half to
+    # the number of events and of nonevents of each group.
+    events <- tapply(y, g, sum) + .5
+    logits <- as.vector(log(events / (n/6 + 1 - events)))
+    exact <- c(logits[1L], logits[-1L] - logits[1L])
+    fits <- list(
+        fastglm(X, y, family = binomial(), firth = TRUE),
+        fastglm(methods::as(Matrix::Matrix(X, sparse = TRUE), "dgCMatrix"), y,
+                family = binomial(), firth = TRUE, method = 2L),
+        fastglm(bigmemory::as.big.matrix(X), y, family = binomial(), firth = TRUE, method = 2L),
+        fastglm_streaming(chunk, 4L, family = binomial(), firth = TRUE))
+    for (fit in fits) {
+        expect_true(fit$converged)
+        expect_lt(fit$iter, 30L)
+        expect_equal(unname(coef(fit)), exact, tolerance = 1e-6)
     }
 })

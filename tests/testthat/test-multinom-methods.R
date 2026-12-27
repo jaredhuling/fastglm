@@ -246,10 +246,10 @@ test_that("print.summary notes separation unless firth is used", {
     fit <- suppressWarnings(fastglm_multinom(d$x, d$y))
     expect_true(fit$separation)
     so <- capture.output(print(summary(fit)))
-    expect_true(any(grepl("numerically 0 or 1", so)))
+    expect_true(any(grepl("(separation)", so, fixed = TRUE)))
     expect_true(any(grepl("firth = TRUE", so, fixed = TRUE)))
     ff <- fastglm_multinom(d$x, d$y, firth = TRUE, tol = 1e-10)
-    expect_false(any(grepl("numerically 0 or 1", capture.output(print(summary(ff))))))
+    expect_false(any(grepl("separation", capture.output(print(summary(ff))))))
 })
 
 test_that("predict handles zero-row newdata", {

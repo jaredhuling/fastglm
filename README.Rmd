@@ -37,7 +37,7 @@ Mean bias reduction uses `firth=TRUE` where supported. Its scope depends on the 
 - Large datasets. Dense, sparse, mapped, and repeatable-source inputs serve different model classes. Streaming supports GLMs, negative-binomial, hurdle, two-part, and multinomial models, and ordinal models with common or threshold-specific slopes. Compiled computations can run on several threads (`fastglm_threads()`) with identical results for every number of threads, and `trace=TRUE` prints the progress of each iteration.
 - Repeated fitting and numerical control. Prepared GLM and ordinal designs reuse predictor setup across responses. GLMs offer six decompositions and an automatic choice, with diagnostics for convergence and numerical conditioning.
 
-The [package overview](vignettes/fastglm-overview.Rmd) maps these methods to their supported models. Dedicated guides cover [bias reduction](vignettes/firth-fastglm.Rmd), [counts](vignettes/count-firth-fastglm.Rmd), [ordered outcomes](vignettes/ordinal-fastglm.Rmd), [unordered categorical outcomes](vignettes/multinom-fastglm.Rmd), [two-part outcomes](vignettes/semicontinuous-fastglm.Rmd), and [large-data computation](vignettes/large-data-fastglm.Rmd). See [NEWS](NEWS.md) for the version history.
+The [quick guide](vignettes/fastglm.Rmd) lists the functions for fitted models and the models to which they apply. Further vignettes cover [robust and clustered standard errors](vignettes/clustered-fastglm.Rmd), [bias reduction](vignettes/firth-fastglm.Rmd), [counts](vignettes/count-firth-fastglm.Rmd), [ordered outcomes](vignettes/ordinal-fastglm.Rmd), [unordered categorical outcomes](vignettes/multinom-fastglm.Rmd), [two-part outcomes](vignettes/semicontinuous-fastglm.Rmd), and [large-data computation](vignettes/large-data-fastglm.Rmd). See [NEWS](NEWS.md) for the version history.
 
 [Installation](#installation) · [GLM example](#fitting-a-glm) · [Model extensions](#extended-models) · [Bias reduction](#firth-bias-reduced-glms) · [Inference and repeated fits](#inference-and-repeated-fits) · [Large data](#sparse-bigmatrix-and-streaming-designs) · [Speed](#speed) · [Stability](#stability) · [Benchmarks](#benchmarks)
 
@@ -230,7 +230,7 @@ sandwich::vcovHC(fit_formula, type="HC0")
 sandwich::vcovCL(fit_formula, cluster=group_id, type="HC1")
 ```
 
-`fastglm_average()` reports average predictions or specified contrasts with uncertainty. `fastglm_bootstrap()` provides uncertainty by resampling and refitting, with failed fits recorded in its output. The supported covariance calculations depend on the model and estimation method; the [overview](vignettes/fastglm-overview.Rmd) and model-specific vignettes describe those choices.
+`fastglm_average()` reports average predictions or specified contrasts with uncertainty. `fastglm_bootstrap()` provides uncertainty by resampling and refitting, with failed fits recorded in its output. The supported covariance calculations depend on the model and estimation method; the vignette on [robust and clustered standard errors](vignettes/clustered-fastglm.Rmd) and the model-specific vignettes describe those choices.
 
 ### Repeated outcomes with a common design
 
@@ -403,7 +403,7 @@ data.frame(method=c("fastglm", "glm"),
 
 `r if (!gfit_base$converged) sprintf("*fastglm* converged in %d iterations, while glm reached its limit of %d iterations without convergence.", gfit_fast$iter, gfit_base$iter) else sprintf("Both methods converged: *fastglm* in %d iterations and glm in %d.", gfit_fast$iter, gfit_base$iter)`
 
-Convergence status matters when comparing likelihoods or runtimes: an unfinished fit is not an alternative estimate of the same quality. The [computational stability vignette](vignettes/fastglm.Rmd) includes comparisons with `glm2` and `speedglm`, and `fastglm_diagnostics()` reports convergence, the chosen solver, aliased coefficients, and numerical diagnostics for a fitted model.
+Convergence status matters when comparing likelihoods or runtimes: an unfinished fit is not an alternative estimate of the same quality. The [stability vignette](vignettes/stability-fastglm.Rmd) includes comparisons with `glm.fit()` and *glm2*, and `fastglm_diagnostics()` reports convergence, the chosen solver, aliased coefficients, and numerical diagnostics for a fitted model.
 
 ## Benchmarks
 

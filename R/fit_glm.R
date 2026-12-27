@@ -149,6 +149,8 @@ tweedie_link_power <- function(family) {
 #' \eqn{X'WX}; coefficients and standard errors are returned on the original
 #' scale. If that factorization is singular or ill-conditioned, `auto` refits
 #' with the column-pivoted QR decomposition without a warning.
+#' The default is 0, or 2 for sparse and `big.matrix` designs, which support
+#' only 2 and 3.
 #' @param tol threshold tolerance for convergence. Should be a positive real number
 #' @param maxit maximum number of IRLS iterations. Should be an integer
 #' @param inference retain full covariance, diagonal standard errors, or no inference.
@@ -173,9 +175,8 @@ tweedie_link_power <- function(family) {
 #'   \eqn{h_i (0.5 - \mu_i) / (\mu_i (1 - \mu_i))}.  Supported for all
 #'   supported unmodified likelihood families on dense, sparse (`dgCMatrix`), and
 #'   `big.matrix` designs, and with any decomposition method.
-#'   Sparse and `big.matrix` paths use lagged leverages from the
-#'   previous IRLS iteration; at convergence the result is identical
-#'   to the exact-leverage dense path.  Convergence is checked on the
+#'   The leverages \eqn{h_i}{h_i} are computed from the weights of the current
+#'   iteration for all of these designs.  Convergence is checked on the
 #'   sup-norm of the coefficient update. Gamma-log fits also check the remaining
 #'   adjusted-score update, so a small step caused by step halving does not
 #'   suffice for convergence.
@@ -287,6 +288,7 @@ fastglmPure <- function(x, y,
     inference <- match.arg(inference)
     old.rule <- set_conv_rule(.covariance_rule(covariance))
     on.exit(set_conv_rule(old.rule), add = TRUE)
+    if (missing(method)) method <- .default_method(x)
     if(is.matrix(x) && is.integer(x)) storage.mode(x)<-"double"
     auto <- identical(method, "auto")
     original.x <- x
@@ -334,7 +336,7 @@ fastglmPure <- function(x, y,
     }
 
 
-    restore.threads <- .fastglm_with_threads(threads)
+    restore.threads <- .fastglm_with_threads(threads, resolved = TRUE)
     on.exit(restore.threads(), add = TRUE)
 
     stopifnot(is.numeric(y) || is.factor(y),
@@ -607,6 +609,8 @@ fastglmPure <- function(x, y,
 #' and standard errors are returned on the original scale. If that
 #' factorization is singular or ill-conditioned, `auto` refits with the
 #' column-pivoted QR decomposition without a warning.
+#' The default is 0, or 2 for sparse and `big.matrix` designs, which support
+#' only 2 and 3.
 #' @param tol threshold tolerance for convergence. Should be a positive real number
 #' @param maxit maximum number of IRLS iterations. Should be an integer
 #' @param inference retain full covariance, diagonal standard errors, or no inference.
@@ -682,6 +686,7 @@ fastglmPure <- function(x, y,
 #' the reason is `"converged"` and the usual warnings about fitted values
 #' numerically 0 or 1 apply.
 #'
+#' With `start`, this comparison of deviances includes the first update.
 #' Without `start`, the first update is the weighted least squares fit from
 #' the family's usual starting means, as in [stats::glm.fit()]. If that update
 #' gives invalid fitted values, it is halved toward the intercept-only fit
@@ -767,6 +772,7 @@ fastglm.default <- function(x, y,
                             trace = NULL,
                             ...)
 {
+    if (missing(method)) method <- .default_method(x)
     family <- .resolve_family(family)
     if (is.null(weights)) weights <- rep(1, NROW(y))
     if (is.null(offset)) offset <- rep(0, NROW(y))
@@ -774,7 +780,7 @@ fastglm.default <- function(x, y,
                       mustart, method, tol, maxit, firth = firth, inference = match.arg(inference),
                       covariance = match.arg(covariance), threads = threads, trace = trace)
     # The post-fit pass runs at the fit's thread count.
-    restore.threads <- .fastglm_with_threads(res$threads)
+    restore.threads <- .fastglm_with_threads(res$threads, resolved = TRUE)
     on.exit(restore.threads(), add = TRUE)
     res <- .finish_glm(res, offset)
     if (res$inference != "full") res$cov.unscaled <- NULL

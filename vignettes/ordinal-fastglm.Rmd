@@ -10,8 +10,10 @@ vignette: >
 
 ```{r setup, include = FALSE}
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>", message = FALSE,
-                      fig.width = 7, fig.height = 3.5, out.width = "100%",
-                      eval = requireNamespace("MASS", quietly = TRUE))
+                      fig.width = 7, fig.height = 3.5, out.width = "100%")
+has_pkgs <- requireNamespace("MASS", quietly = TRUE)
+if (!has_pkgs)
+  knitr::knit_exit("The examples of this vignette require the package MASS.")
 ```
 
 Satisfaction ratings, pain scores, and disease stages have a natural order, but the distance between two neighboring categories is usually unknown. Coding the categories as 1, 2, 3 and fitting a linear regression assumes that these distances are equal, whereas a multinomial model ignores the order. Ordinal regression models use the order without assigning distances to it. We first analyze one data set, from fitting a model to assessing its predictions, and then describe extensions for situations in which the standard assumptions are too restrictive or the data are sparse.

@@ -2,6 +2,9 @@
 #'
 #' @param object `fastglm` fitted object
 #' @param dispersion the dispersion parameter for the family used. Either a single numerical value or `NULL` (the default), when it is inferred from `object`.
+#' @param vcov. optional covariance matrix of the coefficients, for example from
+#'   [fastglm_vcov()], or a function that computes it from the fit. It replaces
+#'   the model-based covariance in the standard errors and tests.
 #' @param ... not used
 #' 
 #' @returns A `summary.fastglm` object
@@ -22,7 +25,8 @@
 #' @param symbolic.cor logical; if `TRUE`, print the correlations in a symbolic form (see `symnum`) rather than as numbers.
 #' @exportS3Method summary fastglm
 summary.fastglm <- function(object, dispersion = NULL,
-                            correlation = FALSE, symbolic.cor = FALSE, ...)
+                            correlation = FALSE, symbolic.cor = FALSE,
+                            vcov. = NULL, ...)
 {
     if (identical(object$inference, "none")) stop("summary requires inference; refit with inference = 'full' or 'diagonal'", call. = FALSE)
     p <- object$rank
@@ -39,7 +43,7 @@ summary.fastglm <- function(object, dispersion = NULL,
     aliased <- is.na(coef(object))  # used in print method
 
     covmat.unscaled <- object$cov.unscaled
-    if (is.null(covmat.unscaled) && correlation)
+    if (is.null(covmat.unscaled) && correlation && is.null(vcov.))
         stop("correlations require full covariance; refit with inference = 'full'", call. = FALSE)
     if (!is.null(covmat.unscaled) && length(object$coefficients) > 0L)
     {
@@ -49,7 +53,8 @@ summary.fastglm <- function(object, dispersion = NULL,
         if (any(aliased))
             covmat.unscaled <- covmat.unscaled[!aliased, !aliased, drop = FALSE]
     }
-    covmat <- if (!is.null(covmat.unscaled)) dispersion * covmat.unscaled else NULL
+    covmat <- if (!is.null(vcov.)) .supplied_vcov(object, vcov.)[!aliased, !aliased, drop = FALSE] else
+        if (!is.null(covmat.unscaled)) dispersion * covmat.unscaled else NULL
 
     if (p > 0)
     {
@@ -102,12 +107,14 @@ summary.fastglm <- function(object, dispersion = NULL,
                   cov.unscaled = covmat.unscaled,
                   cov.scaled = covmat))
 
-    if (correlation && p > 0 && !is.null(covmat.unscaled))
+    correlation.of <- if (is.null(vcov.)) covmat.unscaled else covmat
+    if (correlation && p > 0 && !is.null(correlation.of))
     {
-        dd <- sqrt(diag(covmat.unscaled))
-        ans$correlation <- covmat.unscaled / outer(dd, dd)
+        dd <- sqrt(diag(correlation.of))
+        ans$correlation <- correlation.of / outer(dd, dd)
         ans$symbolic.cor <- symbolic.cor
     }
+    if (!is.null(vcov.)) ans$covariance.type <- "supplied covariance"
     ans$converged <- object$converged
     ans$convergence.reason <- object$convergence.reason
     ans$firth <- object$firth

@@ -224,14 +224,35 @@ model.matrix.fastglm_hurdle <- function(object, model = c("count", "zero", "posi
 model.matrix.fastglm_zi <- model.matrix.fastglm_hurdle
 
 #' @exportS3Method summary fastglm_hurdle
-summary.fastglm_hurdle <- function(object, ...) {
-    b <- coef(object); se <- sqrt(diag(vcov(object))); z <- b / se
+summary.fastglm_hurdle <- function(object, vcov. = NULL, ...) {
+    b <- coef(object); z <- b / (se <- .summary_se(object, vcov.))
     structure(list(call = object$call, title=if(inherits(object,"fastglm_twopart")) "Two-part binomial / Gamma regression" else
         if(inherits(object,"fastglm_zi")) "Zero-inflated regression" else "Hurdle regression",
         coefficients = cbind(Estimate = b, `Std. Error` = se, `z value` = z, `Pr(>|z|)` = 2 * pnorm(-abs(z))),
         loglik = as.numeric(logLik(object)), nobs = nobs(object), theta = object$theta,
-        SE.theta = object$SE.theta, converged = object$converged), class = "summary.fastglm_count")
+        SE.theta = object$SE.theta, converged = object$converged,
+        covariance.type = if (!is.null(vcov.)) "supplied covariance"), class = "summary.fastglm_count")
 }
+.summary_se <- function(object, vcov.)
+    sqrt(diag(if (is.null(vcov.)) vcov(object) else .supplied_vcov(object, vcov.)))
+
+#' @rdname confint.fastglm
+#' @export
+confint.fastglm_hurdle <- function(object, parm, level = 0.95, ..., vcov. = NULL) {
+    method <- list(...)$method
+    if (!is.null(method) && !identical(method, "wald"))
+        stop("only Wald intervals (method = \"wald\") are available for this model", call. = FALSE)
+    b <- coef(object)
+    if (missing(parm)) parm <- seq_along(b)
+    .wald_confint(b, .summary_se(object, vcov.), parm, level, qnorm((1 + level) / 2))
+}
+#' @rdname confint.fastglm
+#' @export
+confint.fastglm_zi <- confint.fastglm_hurdle
+#' @rdname confint.fastglm
+#' @export
+confint.fastglm_truncated <- confint.fastglm_hurdle
+
 #' @exportS3Method summary fastglm_zi
 summary.fastglm_zi <- summary.fastglm_hurdle
 #' @exportS3Method print summary.fastglm_count
@@ -240,6 +261,7 @@ print.summary.fastglm_count <- function(x,digits=max(3L,getOption("digits")-3L),
     .fastglm_print_header(if(is.null(x$title)) "Count regression" else x$title,x$call)
     .fastglm_print_coefficients(x$coefficients,digits=digits,...)
     cat("\n")
+    if(!is.null(x$covariance.type)) .fastglm_print_field("Standard errors",x$covariance.type)
     if(!is.null(x$theta) && is.finite(x$theta))
         .fastglm_print_table(data.frame(Theta=x$theta,`Std. Error`=x$SE.theta,check.names=FALSE),max(digits,4L))
     .fastglm_print_field("Log-likelihood",format(round(x$loglik,2),nsmall=2))

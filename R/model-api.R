@@ -45,6 +45,14 @@ fastglm.formula <- function(x, data, family = gaussian(), subset, na.action,
     cl$control <- list(fastmethod = method, tol = tol, maxit = maxit, firth = firth, covariance = covariance,
                        threads = threads, trace = trace)
     out <- eval(cl, parent.frame())
+    # Functions for glm objects, such as MASS::dropterm() and car::Anova(),
+    # refit with glm.fit(control = object$control), which accepts only the
+    # fields of glm.control(). Bias-reduced fits keep their own controls, so
+    # that such a refit, which would maximize the likelihood, stops.
+    if (!isTRUE(firth) && is.list(out$control)) {
+        out$fastglm.control <- out$control
+        out$control <- stats::glm.control(epsilon = tol, maxit = maxit)
+    }
     out$call <- match.call()
     out$call[[1L]] <- quote(fastglm::fastglm)
     # Rename x to formula in place, so the call keeps the user's argument order.
@@ -208,11 +216,15 @@ hatvalues.fastglmFit <- hatvalues.fastglm
 #' @param ... additional arguments reserved for methods.
 #' @param method `"wald"` or `"profile"`.
 #' @param control numerical controls for profile inference.
+#' @param vcov. optional covariance matrix of the coefficients for Wald
+#'   intervals, for example from [fastglm_vcov()], or a function that computes
+#'   it from the fit.
 #' @returns A matrix with lower and upper confidence limits. Profile intervals
 #'   additionally carry convergence and endpoint diagnostics as attributes.
 #' @export
 confint.fastglm <- function(object, parm, level = 0.95, ...,
-                            method = c("wald", "profile"), control = list()) {
+                            method = c("wald", "profile"), control = list(),
+                            vcov. = NULL) {
     scope <- .fastglm_scope_fit_threads(object)
     on.exit(scope$restore(), add = TRUE)
     # Internal refits are not traced, even under options(fastglm.trace = TRUE).
@@ -221,13 +233,13 @@ confint.fastglm <- function(object, parm, level = 0.95, ...,
     b <- coef(object)
     if (missing(parm)) parm <- seq_along(b)
     method <- match.arg(method)
-    if (method == "profile") return(.fastglm_profile_confint(object, parm, level, control))
-    if (is.character(parm)) parm <- match(parm, names(b))
-    if (anyNA(parm)) stop("unknown coefficient in 'parm'", call. = FALSE)
+    if (method == "profile") {
+        if (!is.null(vcov.)) stop("'vcov.' is only used for Wald intervals", call. = FALSE)
+        return(.fastglm_profile_confint(object, parm, level, control))
+    }
     q <- if (is.na(.fixed_dispersion(object$family))) qt((1 + level) / 2, object$df.residual) else qnorm((1 + level) / 2)
-    out <- b[parm] + outer(sqrt(diag(vcov(object)))[parm], c(-q, q))
-    dimnames(out) <- list(names(b)[parm], paste0(100 * c((1-level)/2, (1+level)/2), " %"))
-    out
+    .wald_confint(b, sqrt(diag(if (is.null(vcov.)) vcov(object) else .supplied_vcov(object, vcov.))),
+                  parm, level, q)
 }
 
 #' @export

@@ -60,7 +60,9 @@ Cholesky after dividing each column of a dense design by its largest
 absolute value, which improves the conditioning of \eqn{X'WX}; coefficients
 and standard errors are returned on the original scale. If that
 factorization is singular or ill-conditioned, `auto` refits with the
-column-pivoted QR decomposition without a warning.}
+column-pivoted QR decomposition without a warning.
+The default is 0, or 2 for sparse and `big.matrix` designs, which support
+only 2 and 3.}
 
 \item{tol}{threshold tolerance for convergence. Should be a positive real number}
 
@@ -154,6 +156,7 @@ row (for example, in a one-way layout with a group of zeros), in which case
 the reason is `"converged"` and the usual warnings about fitted values
 numerically 0 or 1 apply.
 
+With `start`, this comparison of deviances includes the first update.
 Without `start`, the first update is the weighted least squares fit from
 the family's usual starting means, as in [stats::glm.fit()]. If that update
 gives invalid fitted values, it is halved toward the intercept-only fit

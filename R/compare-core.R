@@ -728,7 +728,7 @@
                     firth = FALSE, covariance = "estimate",
                     method = if (is.null(rc$method)) 2L else rc$method))
     }
-    ctl <- if (inherits(object, "fastglmFit")) object$control else object$compare.controls
+    ctl <- if (inherits(object, "fastglmFit")) .fastglm_fit_control(object) else object$compare.controls
     method <- if (!is.null(ctl$fastmethod)) ctl$fastmethod else if (!is.null(ctl$method)) ctl$method else 0L
     list(family = object$family, tol = if (is.null(ctl$tol)) 1e-8 else ctl$tol,
          maxit = if (is.null(ctl$maxit)) 100L else ctl$maxit,

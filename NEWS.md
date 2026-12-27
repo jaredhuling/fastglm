@@ -8,6 +8,56 @@
   threads in the parent. Forked workers now always use one thread in such
   builds, and a larger request is reduced to 1.
 
+* `summary()` and `confint()` now use a covariance matrix supplied as `vcov.`,
+  such as a robust or clustered one from `fastglm_vcov()`, for all models.
+  Previously only `summary()` for ordinal models did. The other methods ignored
+  the argument without a message and reported model-based standard errors.
+
+* `fastglm_vcov()` accepts `type = "HC3"` together with `cluster` for GLMs. The
+  covariance is computed from the changes in the coefficients when each cluster
+  is left out, and it is less biased than HC1 when there are few clusters.
+
+* `fastglm_vcov()` with `cluster` now uses HC1 for GLMs when `type` is not
+  given. The previous default, HC3, was not available for clusters and led to
+  an error.
+
+* The new vignette `clustered-fastglm`, "Robust and clustered standard errors",
+  replaces `fastglm-overview`. The tables of solvers and functions are now in the
+  quick guide, `fastglm`, and the example with many outcomes is in
+  `large-data-fastglm`.
+
+* `MASS::stepAIC()`, `MASS::dropterm()`, and `car::Anova()` now work for models
+  that `fastglm()` fits with a formula. They stopped with a message about unused
+  arguments because the fit stored controls that `glm.fit()` does not accept.
+
+* `glm(method = fastglm_fit)` now uses the tolerance of
+  `control = glm.control(epsilon = )`, which was ignored.
+
+* `fastglm_diagnostics()` now sets `boundary` for a fit whose estimate is on the
+  boundary of the valid region. The printed summary contradicted itself there.
+
+* `vcov()` of ordinal fits accepts the argument `complete`, which *multcomp* and
+  *car* supply.
+
+* `plot()`, `influence()`, `rstandard()`, `rstudent()`, `cooks.distance()`,
+  `dfbeta()`, and `dfbetas()` now work for models fitted with a formula. They
+  stopped with a message about a missing "qr" component.
+
+* `fastglm()` and `fastglmPure()` now use the Cholesky solver for sparse and
+  `big.matrix` designs when `method` is not given. The previous default, a QR
+  decomposition, is not available for these designs and led to an error.
+
+* `fastglm_zi()` could stop with very large coefficients and a likelihood below
+  the maximum when some coefficients of the zero component are infinite, that
+  is, when the predictors separate rows with and without additional zeros. The
+  iterations now reach the maximum of the likelihood in most such cases, and a
+  warning states the reason for the missing standard errors. In 400 simulated
+  data sets, the number of fits without convergence decreased from 42 to 4.
+
+* `fastglm_zi()`, `fastglm_hurdle()`, and `fastglm_truncated()` now name the
+  redundant predictors when some predictors are linear combinations of others.
+  The previous message suggested an argument that these functions do not have.
+
 * `drop1()` and the other comparisons that refit a model without some of its
   terms failed in R 4.4 and earlier when no term was left.
 
@@ -25,6 +75,52 @@
   Gaussian model, because the second argument is `n_chunks`. This is now an
   error, which asks for `family = poisson()`. `fastglm_ordinal_streaming()`
   also stops when `n_chunks` is not a number.
+
+* A fit that begins from coefficients supplied through `start` now checks that
+  the first update does not increase the deviance, and halves the update if it
+  does. Previously this check began with the second update, so that a start that
+  was far from the estimate could lead to divergence for dense and sparse
+  designs. The same problem caused `confint(..., method = "profile")` to report
+  missing limits in ordinary logistic regressions, mostly for the intercept and
+  for predictors that were not centered.
+
+* `confint(..., method = "profile")` for maximum-likelihood fits did not find a
+  finite limit under separation when the other limit was infinite. The search
+  began at a distance of one Wald half-width, which is very large in this case,
+  and stopped when the restricted fit did not converge there. It now continues
+  closer to the estimate.
+
+* Bias-reduced fits (`firth = TRUE`) to sparse, on-disk, and streamed designs
+  stopped too early when `start` contained the maximum likelihood estimates:
+  the first update did not include the adjustment and therefore changed
+  nothing, and the unadjusted estimates were returned as converged. This
+  concerned logistic and Poisson regression, among other models. Dense fits,
+  streamed fits with `method = "qr"`, and fits with the default starting values
+  were not affected.
+
+* Bias-reduced fits to sparse and on-disk designs now compute the leverages
+  from the weights of the current iteration, as dense fits do. With the
+  leverages of the preceding iteration, a logistic model did not converge when
+  the reference group had no events. Streamed fits change to the current
+  leverages when the iterations converge slowly. For sparse designs, the
+  leverages are computed from the nonzero entries, which is much faster when
+  there are many columns.
+
+* `fastglm_multinom()` recognizes separation from a further scoring step at the
+  reported estimates. Previously the `separation` flag and the warning were
+  based on fitted probabilities numerically equal to 0 or 1, which often do not
+  occur under separation and can occur without it. The fit names the
+  coefficients whose estimates are infinite in `infinite.estimates`.
+  `fastglm_diagnostics()` reports them for GLMs as well.
+
+* Fits to small data sets take less time (about 30% less for 200 observations
+  and 5 coefficients), because the family and the number of threads are
+  determined with fewer computations.
+
+* Fits with an offset and a link that restricts the linear predictor, such as
+  `Gamma("inverse")`, could stop with "cannot find valid starting values". The
+  starting intercept now takes the range of the offset into account, as it
+  already did for streamed fits.
 
 * When a streamed fit with a Cholesky method fails because predictors are
   nearly collinear, the error message now mentions `method = "qr"`, which can

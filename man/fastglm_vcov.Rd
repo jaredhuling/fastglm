@@ -26,8 +26,9 @@ and \code{P} the number of non-aliased coefficients. Multinomial fits take
 \code{cluster} as a vector with \code{cadjust}, as ordinal fits do, and fits with
 \code{firth = TRUE} stop because sandwich inference for adjusted scores is not
 implemented. Aliased coefficients have \code{NA} rows and columns.
-Cluster covariance, count, two-part, and ordinal models support HC0 and HC1. The default is HC3 for
-GLMs and HC0 for count, two-part, and ordinal models.}
+Count, two-part, and ordinal models support HC0 and HC1. For GLMs with
+\code{cluster}, HC0, HC1, and HC3 are available. The default is HC3 for
+GLMs, or HC1 with \code{cluster}, and HC0 for the other models.}
 
 \item{cluster}{optional cluster identifiers; for streaming fits, a function
 of chunk index returning identifiers in the source row order. For dense
@@ -43,7 +44,8 @@ must remain consistent across positive-frequency blocks (integers and
 ordinary numeric vectors may be combined). Missing labels are allowed
 only for rows with zero effective frequency.}
 
-\item{cadjust}{multiply clustered covariance by \code{G/(G-1)}.}
+\item{cadjust}{multiply clustered covariance by \code{G/(G-1)}, where \code{G} is the
+number of clusters.}
 
 \item{block.size}{maximum number of design rows processed at once.}
 
@@ -59,6 +61,15 @@ by cluster. Cluster storage is proportional to the number of distinct
 clusters times the number of coefficients. Streaming fits reread the source.
 }
 \details{
+With \code{cluster} and \code{type = "HC3"}, the covariance of a GLM is computed
+from the change in the coefficients when each cluster is left out in turn.
+The change is approximated by one Fisher scoring step, which is exact for
+linear models. The result is the sum of the outer products of these changes,
+or \code{(G-1)/G} times this sum (the jackknife estimate) with \code{cadjust = FALSE}.
+This type is preferable to HC1 when there are few clusters. It requires the
+data in memory, and every coefficient has to remain estimable without any
+one cluster.
+
 For count and two-part models, the sandwich covariance uses joint
 estimating scores and the observed derivative of their sum. Cluster scores
 include both model components, so within-cluster dependence can produce

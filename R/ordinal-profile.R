@@ -348,6 +348,9 @@ fastglm_score_test <- function(object,terms=NULL,contrast=NULL,null=0,
         if(null.estimation!="ML") stop("score tests of GLMs use null.estimation = 'ML'",call.=FALSE)
         return(.glm_ml_score_test(object,terms,null,data.name))
     }
+    if(!inherits(object,"fastglm_ordinal"))
+        stop("score tests are available for ordinal fits and for maximum-likelihood GLM fits held in memory; ",
+             "use fastglm_wald_test() for this model",call.=FALSE)
     setup <- .ordinal_profile_setup(object,control,profile=FALSE)
     selected <- .fastglm_wald_contrast(object,terms,contrast)
     L <- selected$contrast

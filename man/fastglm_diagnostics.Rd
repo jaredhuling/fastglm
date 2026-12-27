@@ -10,9 +10,7 @@ fastglm_diagnostics(object, boundary = FALSE, max.rows = 5L)
 \item{object}{a fitted fastglm GLM, count, two-part, ordinal, or multinomial
 (vector GLM) model. For multinomial fits the scores are the ordinary scores
 of the K - 1 linear predictors at the estimate, accumulated over row blocks,
-and \code{boundary} in the result is \code{TRUE} when fitted probabilities are
-numerically 0 or 1 (the separation flag of the fit); \code{boundary = TRUE} as an
-argument is not available. For
+and \code{boundary = TRUE} as an argument is not available. For
 truncated, hurdle, zero-inflated, and two-part fits the scores are the
 joint estimating scores of all components, including log theta when it
 is estimated.}
@@ -67,6 +65,12 @@ informative. These observations help diagnose a fit but do not prove
 that an interior solution is absent. Source rows and values must remain
 unchanged since fitting. Unavailable row diagnostics retain a reason.
 \code{threads} is the number of threads the fit used, when the fit records it.
+For GLMs and multinomial models fitted by maximum likelihood,
+\code{infinite.estimates} names the coefficients whose estimates appear to be
+infinite because of separation. It is based on a further scoring step from
+the reported estimates. Such a step is close to zero at a finite maximum,
+whereas under separation it changes a linear predictor by about one unit
+although the likelihood remains nearly constant.
 }
 \description{
 Reports whether the iteration converged, which coefficients can be estimated

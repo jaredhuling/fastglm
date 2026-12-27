@@ -1,123 +1,185 @@
 ---
-title: "Quick Usage Guide to the 'fastglm' Package"
+title: "Getting started with fastglm"
 author: "Jared Huling"
-date: "`r Sys.Date()`"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Quick Usage Guide to the 'fastglm' Package}
+  %\VignetteIndexEntry{Getting started with fastglm}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
 
 ```{r setup, include = FALSE}
-knitr::opts_chunk$set(
-  collapse = TRUE,
-  comment = "#>",
-  warning = FALSE,
-  echo = TRUE,
-  eval = requireNamespace("glm2", quietly = TRUE)
-)
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", message = FALSE)
+has_pkgs <- requireNamespace("MASS", quietly = TRUE)
+if (!has_pkgs)
+  knitr::knit_exit("The examples of this vignette require the package MASS.")
 ```
 
-Generalized linear models relate an outcome mean to predictors while allowing response distributions such as binomial or Poisson. The *fastglm* package performs the fitting calculations in C++ and provides several ways to solve the weighted regressions used during fitting. *fastglm* is compatible with `R`'s `family` objects (see `?family`). The package can be installed via
+Logistic, Poisson, and other generalized linear models are usually fitted in R with `glm()`. The computation can take a long time when a data set has many rows, or when a model is fitted many times, as in a simulation study or a bootstrap. The function `fastglm()` fits the same models in compiled code and accepts the same formulas and families. This guide follows one small data set from the fitted model to results that can be reported, and then describes the use of *fastglm* within existing code.
 
-```{r, eval = FALSE, echo=TRUE}
-pak::pak("fastglm")
-# pak::pak("jaredhuling/fastglm") #development version
+**Analysis:** [data](#quick-data) · [fitting a model](#quick-fit) · [probabilities](#quick-prediction) · [comparing models](#quick-tests)
+
+**Use:** [existing code](#quick-existing) · [differences from `glm()`](#quick-differences) · [solvers](#quick-solvers) · [functions](#quick-functions) · [other vignettes](#quick-guides)
+
+The package is installed from CRAN.
+
+```{r, eval = FALSE}
+install.packages("fastglm")
 ```
 
-and loaded via:
+## Low birth weight and smoking {#quick-data}
 
-```{r, echo=TRUE}
-library(fastglm)
-```
-
-## Fitting from a model matrix
-
-The main function, `fastglm()`, accepts either a model formula and data frame or a predictor matrix and response vector. A matrix is convenient when the predictor columns have already been constructed. The following example illustrates that interface:
-
-```{r, echo = TRUE}
-data(esoph)
-x <- model.matrix(~ agegp + unclass(tobgp) + unclass(alcgp),
-                  data = esoph)
-
-y <- cbind(esoph$ncases, esoph$ncontrols)
-
-gfit1 <- fastglm(x = x, y = y, family = binomial(link = "cloglog"))
-
-summary(gfit1)
-```
-
-A formula can be passed directly to `fastglm()`. The fitting routine can also be used inside `glm()` by supplying `method = fastglm_fit`, which is useful when existing analysis code already uses `glm()`:
+The `birthwt` data in *MASS* describe 189 births at a medical center in Massachusetts in 1986. The outcome `low` indicates a birth weight below 2.5 kg. We examine its association with smoking during pregnancy (`smoke`), and we adjust for the mother's age, her weight in pounds before the pregnancy (`lwt`), and her race as recorded in the study.
 
 ```{r}
-gfit2 <- glm(cbind(ncases, ncontrols) ~ agegp + unclass(tobgp) +
-                 unclass(alcgp), data = esoph,
-             family = binomial(link = "cloglog"),
-             method = fastglm_fit)
-
-summary(gfit2)
+library(fastglm)
+births <- transform(MASS::birthwt,
+                    race = factor(race, labels = c("white", "black", "other")),
+                    smoke = factor(smoke, labels = c("no", "yes")))
+round(prop.table(xtabs(~ smoke + low, data = births), 1), 2)
+round(prop.table(xtabs(~ race + smoke, data = births), 1), 2)
 ```
 
-The coefficient summary uses the covariance calculated during fitting, evaluated at the reported coefficient estimates. It therefore obtains standard errors without fitting the model again.
+The birth weight was low for 41% of the mothers who smoked and for 25% of those who did not. The second table shows that 54% of the white mothers smoked, compared with 38% of the black mothers and 18% of the others, so the two groups also differ in their composition. A regression model compares mothers who are similar in the other variables.
 
-## Computational stability under a misspecified link
+## Fitting a model {#quick-fit}
 
-A GLM is usually fitted through a sequence of weighted regression updates, called iteratively reweighted least squares (IRLS). An update can increase the discrepancy between the fitted and observed outcomes or produce means outside the distribution's allowed range. The *fastglm* safeguards shorten such steps until an acceptable update is found. This step-halving procedure can improve convergence, although difficult models can still fail.
+The call has the same form as a call to `glm()`.
 
-The following example deliberately fits an inappropriate link, the function relating the response mean to the linear predictor. It illustrates numerical difficulties that can arise when proposed means leave the allowed range. Different starting values and step safeguards can lead to different convergence behavior. Numerical convergence alone does not make the chosen response distribution or link scientifically appropriate.
-
-```{r, fig.show='hold'}
-set.seed(1)
-x <- matrix(rnorm(10000 * 100), ncol = 100)
-y <- exp(0.25 * x[,1] - 0.25 * x[,3] + 0.5 * x[,4] - 0.5 * x[,5] + rnorm(10000)) + 0.1
-
-
-# fastglm
-system.time(gfit1 <- glm(y ~ x, family = Gamma(link = "sqrt"),
-                         method = fastglm_fit))
-
-# glm
-system.time(gfit2 <- glm(y ~ x, family = Gamma(link = "sqrt")))
-
-# glm2
-system.time(gfit3 <- glm(y ~ x, family = Gamma(link = "sqrt"),
-                         method = glm2::glm.fit2))
-
-## Note that fastglm() returns estimates with the
-## largest likelihood
-logLik(gfit1)
-logLik(gfit2)
-logLik(gfit3)
-
-coef(gfit1)[1:5]
-coef(gfit2)[1:5]
-coef(gfit3)[1:5]
-
-## check convergence of fastglm
-gfit1$converged
-## number of IRLS iterations
-gfit1$iter
-
-## now check convergence for glm()
-gfit2$converged
-gfit2$iter
-
-## check convergence for glm2()
-gfit3$converged
-gfit3$iter
-
-
-## increasing number of IRLS iterations for glm() does not help that much
-system.time(gfit2 <- glm(y ~ x, family = Gamma(link = "sqrt"),
-                         control = list(maxit = 100)))
-
-gfit2$converged
-gfit2$iter
-
-logLik(gfit1)
-logLik(gfit2)
-
+```{r}
+fit <- fastglm(low ~ age + lwt + race + smoke, data = births, family = binomial())
+summary(fit)
 ```
 
+The last line reports whether the iterations converged. In a logistic regression, the exponentiated coefficients are odds ratios.
 
+```{r}
+round(cbind(odds.ratio = exp(coef(fit)), exp(confint(fit)))[-1, ], 2)
+```
+
+For mothers of the same age, weight, and race, the odds of a low birth weight are estimated to be 2.9 times as high with smoking as without it (95% confidence interval 1.4 to 6.0). The interval is wide, in part because the data contain only 59 births with a low weight. The odds ratio for the mother's weight refers to a difference of one pound. For a difference of 20 pounds, it is $\exp(20\times -0.0125)=`r sprintf("%.2f", exp(20 * coef(fit)["lwt"]))`$.
+
+## Probabilities and an average difference {#quick-prediction}
+
+An odds ratio does not show how common the outcome is. Predicted probabilities can be obtained for particular mothers. Here, two mothers have the same age, weight, and race and differ in smoking.
+
+```{r}
+mothers <- data.frame(age = 25, lwt = 130, race = "white", smoke = c("no", "yes"))
+probability <- predict(fit, newdata = mothers, type = "response", se.fit = TRUE)
+probability
+```
+
+The estimated probability is `r sprintf("%.3f", probability$fit[1])` without smoking and `r sprintf("%.3f", probability$fit[2])` with smoking. The difference depends on the chosen age, weight, and race. To obtain one number for all mothers in the data, `fastglm_average()` predicts the probability for each of them twice, first as a nonsmoker and then as a smoker, and averages the differences. The function given in `contrast` makes this change in the design matrix.
+
+```{r}
+nonsmokers <- transform(births, smoke = factor("no", levels = c("no", "yes")))
+average <- fastglm_average(fit, newdata = nonsmokers,
+                           contrast = function(x) { x[, "smokeyes"] <- 1; x })
+round(average, 2)
+```
+
+Smoking is associated with a probability of a low birth weight that is 0.21 larger on average (95% confidence interval 0.07 to 0.35). The model describes an association. A causal interpretation would require that the variables in the model account for all relevant differences between mothers who smoked and mothers who did not.
+
+## Comparing models {#quick-tests}
+
+Race has two coefficients, so whether it is related to the outcome is a joint question about both. The function `drop1()` removes each term in turn and compares the models with likelihood-ratio tests.
+
+```{r}
+drop1(fit, test = "LRT")
+```
+
+The fit is worse without the mother's weight (p = 0.038), race (p = 0.016), or smoking (p = 0.004), whereas removing age changes it little. The functions `anova()` and `step()` are also available.
+
+## Use within existing code {#quick-existing}
+
+Code that already calls `glm()` can keep its structure. With `method = fastglm_fit`, the function `glm()` prepares the data as usual and leaves the computation to *fastglm*.
+
+```{r}
+fit_glm <- glm(low ~ age + lwt + race + smoke, data = births, family = binomial(),
+               method = fastglm_fit)
+class(fit_glm)
+all.equal(coef(fit_glm), coef(fit))
+```
+
+The result has the class `glm`, as does a formula fit from `fastglm()` itself. Functions written for `glm()` objects therefore accept it in most cases. For example, `plot(fit)` draws the usual diagnostic plots, and `cooks.distance(fit)` measures the influence of each observation.
+
+Simulation code often constructs the design matrix itself. The matrix and the response can be passed directly, which avoids the time needed to process a formula. The matrix has to include a column of ones if the model has an intercept.
+
+```{r}
+X <- model.matrix(~ age + lwt + race + smoke, data = births)
+fit_matrix <- fastglm(X, births$low, family = binomial())
+all.equal(coef(fit_matrix), coef(fit))
+```
+
+## Differences from `glm()` {#quick-differences}
+
+The estimates and standard errors agree with those of `glm()` up to the tolerance of the iterations. Two differences can affect reported results.
+
+The first concerns confidence intervals. For *fastglm* fits, `confint()` returns Wald intervals, the estimate plus or minus a multiple of its standard error. For `glm()` fits, it returns profile-likelihood intervals, which contain the values that a likelihood-ratio test would not reject. They are requested with `method = "profile"`.
+
+```{r}
+rbind(Wald = confint(fit, parm = "smokeyes")[1, ],
+      profile = confint(fit, parm = "smokeyes", method = "profile")[1, ])
+```
+
+The two are similar here. They can differ more when the sample is small or the outcome is rare, and the profile interval is then usually preferred because it need not be symmetric about the estimate.
+
+The second difference concerns fits that are difficult to compute. An update of the coefficients can overshoot, so that the model fits worse than before or produces fitted means outside the possible range. `fastglm()` shortens such an update until the fit does not become worse, following Marschner (2011). It therefore converges in some problems in which `glm()` does not. The vignette on [numerical stability](stability-fastglm.html) shows examples.
+
+## Choosing a solver {#quick-solvers}
+
+Each iteration solves a weighted least squares problem, and the argument `method` selects how. The default, a pivoted QR decomposition, is also used by `glm()` and is reliable when predictors are strongly correlated. With `method = "auto"`, *fastglm* first tries a Cholesky decomposition, which is faster when there are many rows, and returns to the QR decomposition if the predictors are too strongly correlated for it.
+
+```{r}
+fit_auto <- fastglm(low ~ age + lwt + race + smoke, data = births, family = binomial(),
+                    method = "auto")
+all.equal(coef(fit_auto), coef(fit))
+```
+
+For large data sets, we recommend `method = "auto"`. For a data set of the present size, the choice makes no practical difference. The [benchmarks](benchmarks-fastglm.html) report computation times. The complete list of solvers is as follows.
+
+| `method` | Decomposition | Use |
+|:--|:--|:--|
+| `"qr"` | pivoted QR | default; reliable with strongly correlated predictors, identifies redundant ones |
+| `"auto"` | Cholesky, or pivoted QR if necessary | recommended for many rows |
+| `"llt"`, `"ldlt"` | Cholesky | many rows; required for sparse designs and designs on disk |
+| `"qr_unpivoted"` | QR without pivoting | designs without redundant predictors |
+| `"qr_full"`, `"svd"` | fully pivoted QR, singular value decomposition | confirmation of a difficult fit |
+
+## Functions for fitted models {#quick-functions}
+
+The following functions apply to each type of model in the package, apart from the restrictions in the last column.
+
+| Purpose | Function | Restriction |
+|:--|:--|:--|
+| Coefficients, tests, and Wald intervals | `summary()`, `confint()` | |
+| Robust and clustered covariance | `fastglm_vcov()` | not for GLMs with `firth = TRUE` |
+| Joint tests and contrasts | `fastglm_wald_test()` | |
+| Comparison of nested models | `anova()`, `drop1()` | |
+| Profile-likelihood intervals and tests | `confint(method = "profile")`, `fastglm_profile_test()` | GLMs and ordinal models with data in memory |
+| Score tests | `fastglm_score_test()` | GLMs and ordinal models with data in memory |
+| Predictions with standard errors | `predict(se.fit = TRUE)` | |
+| Average predictions and differences | `fastglm_average()` | |
+| Average change per unit of a predictor | `fastglm_marginal_effects()` | not for GLMs fitted from blocks of data |
+| Resampling | `fastglm_bootstrap()` | not for ordinal models fitted from blocks |
+| Numerical checks | `fastglm_diagnostics()` | |
+| Diagnostic plots and influence | `plot()`, `cooks.distance()` | GLMs fitted with a formula |
+
+## Other vignettes {#quick-guides}
+
+The other vignettes describe further types of models and data.
+
+| Situation | Function | Vignette |
+|:--|:--|:--|
+| Repeated or clustered observations, joint tests | `fastglm_vcov()`, `fastglm_wald_test()` | [Robust and clustered standard errors](clustered-fastglm.html) |
+| Small samples, or estimates that appear to be infinite | `fastglm(firth = TRUE)` | [Bias reduction](firth-fastglm.html) |
+| Counts with excess variation or many zeros | `fastglm_nb()`, `fastglm_hurdle()`, `fastglm_zi()` | [Counts](count-firth-fastglm.html) |
+| Costs or other amounts that are often zero | `fastglm_twopart()` | [Two-part models](semicontinuous-fastglm.html) |
+| Ordered categories, such as ratings | `fastglm_ordinal()` | [Ordered outcomes](ordinal-fastglm.html) |
+| Unordered categories | `fastglm_multinom()` | [Unordered categories](multinom-fastglm.html) |
+| Data that are sparse or too large for memory, or many outcomes | `fastglm_streaming()`, `fastglm_batch()` | [Large data](large-data-fastglm.html) |
+| Marginal means, tidy tables, *tidymodels* | methods for *emmeans*, *broom*, and *parsnip* | [Other packages](ecosystem-fastglm.html) |
+
+## Reference
+
+Marschner, I. C. (2011). glm2: Fitting generalized linear models with convergence problems. *The R Journal*, 3(2), 12-15. [doi:10.32614/RJ-2011-012](https://doi.org/10.32614/RJ-2011-012)

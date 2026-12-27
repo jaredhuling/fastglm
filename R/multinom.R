@@ -138,10 +138,12 @@
 #'   response keeps all its levels.
 #'
 #'   Without bias reduction, a fit with separation has coefficients that
-#'   diverge. The iteration then stops by the usual rule, the fit warns that
-#'   fitted probabilities are numerically 0 or 1 (within 10 times the machine
-#'   epsilon, the threshold of [stats::glm.fit()]), and `separation` is `TRUE`.
-#'   With `firth = TRUE` the flag is stored but no warning is given.
+#'   diverge. The iteration then stops by the usual rule, the fit gives a
+#'   warning, `separation` is `TRUE`, and `infinite.estimates` names the
+#'   coefficients concerned. Separation is recognized from a further scoring
+#'   step, which would change a linear predictor by about one unit although the
+#'   likelihood remains nearly constant. At a finite maximum this step is close
+#'   to zero.
 #'   Bias-reduced fits near separation converge linearly rather than
 #'   quadratically, so their coefficients stop within a distance that shrinks
 #'   with `tol` (about 2e-4 at the default `tol = 1e-8` on a separated
@@ -154,7 +156,7 @@
 #'   `constraints`, `family`, `terms`, `xlevels`, `contrasts`, `call`,
 #'   `fitted.values` (an `n` by `K` matrix of probabilities), `y`,
 #'   `prior.weights`, `offset` (an `n` by `K - 1` matrix), `firth`, `rank`,
-#'   `aliased`, `separation`, and the design matrix `x`, together with
+#'   `aliased`, `separation`, `infinite.estimates`, and the design matrix `x`, together with
 #'   * `solver`: the solver used, `"exact"` or `"cg"` (see `control`).
 #'   * `products`: the number of information-vector products (0 under the
 #'     exact solver).
@@ -751,11 +753,35 @@ fastglm_multinom.formula <- function(x, data, weights, subset, na.action,
     err("'reference' must be a level name or an index in 1, ..., ", K)
 }
 
-# The warnings of a multinomial fit, as for glm.fit; returns the fit.
+# Sets the separation fields of a multinomial fit from the next scoring step
+# at the reported estimates (see .infinite_estimates()), and gives the
+# warnings of the fit. The data are read again only when a coefficient still
+# changes. Fitted probabilities near 0 or 1 are not used: they also occur
+# without separation, and separation can occur without them.
 .multinom_warnings <- function(out) {
+    out$infinite.estimates <- character()
+    if (!isTRUE(out$firth)) {
+        good <- !is.na(out$coefficients)
+        M <- length(out$levels) - 1L
+        score <- out$score[good]
+        delta <- drop(out$cov.unscaled[good, good, drop = FALSE] %*% score)
+        rows <- function(d) {
+            full <- numeric(length(good))
+            full[good] <- d
+            if (!.vglm_is_source(out)) return(max(abs(.vglm_linear(out$x, full, M))))
+            largest <- 0
+            for (k in seq_len(out$source$n_chunks))
+                largest <- max(largest, abs(out$fetch(k)$X %*% t(matrix(full, M))))
+            largest
+        }
+        out$infinite.estimates <- .infinite_estimates(out$coefficients[good], delta,
+            sum(delta * score) / (0.1 + abs(2 * out$loglik)), rows)
+    }
+    out$separation <- length(out$infinite.estimates) > 0L
     if (!isTRUE(out$converged)) warning("fastglm: algorithm did not converge", call. = FALSE)
-    if (!isTRUE(out$firth) && isTRUE(out$separation))
-        warning("fastglm: fitted probabilities numerically 0 or 1 occurred; consider firth = TRUE",
+    if (out$separation)
+        warning("fastglm: some maximum likelihood estimates are infinite (separation), and their ",
+                "reported values depend on when the iterations stopped; consider firth = TRUE",
                 call. = FALSE)
     out
 }

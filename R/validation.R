@@ -7,6 +7,11 @@
     family
 }
 
+# Sparse and memory-mapped designs support the Cholesky solvers only, so they
+# are the default there; an explicit choice is still checked.
+.default_method <- function(x)
+    if (inherits(x, "dgCMatrix") || is.big.matrix(x)) 2L else 0L
+
 .solver_method <- function(method, x = NULL) {
     if (is.character(method)) {
         method <- match.arg(method, c("qr", "qr_unpivoted", "llt", "ldlt", "qr_full", "svd", "auto"))
@@ -224,16 +229,22 @@
 
 # Compare kernel definitions and the closure variables they actually reference.
 # A family with modified kernels must retain R callback semantics.
-.same_kernel <- function(f, g) {
-    if (!is.function(f) || !is.function(g)) return(identical(f, g))
+# `vars` are the free variables of the reference g, when already known.
+.same_kernel <- function(f, g, vars = NULL) {
+    if (!is.function(f) || !is.function(g) || identical(f, g)) return(identical(f, g))
     if (!identical(body(f), body(g)) || !identical(formals(f), formals(g))) return(FALSE)
-    vars <- setdiff(all.vars(body(f)), names(formals(f)))
-    all(vapply(vars, function(v) {
-        ef <- environment(f); eg <- environment(g)
-        if (!exists(v, ef, inherits = TRUE) || !exists(v, eg, inherits = TRUE)) return(TRUE)
-        identical(get(v, ef, inherits = TRUE), get(v, eg, inherits = TRUE))
-    }, logical(1)))
+    if (is.null(vars)) vars <- .free_variables(g)
+    ef <- environment(f); eg <- environment(g)
+    for (v in vars) {
+        a <- get0(v, ef, inherits = TRUE, ifnotfound = .absent)
+        b <- get0(v, eg, inherits = TRUE, ifnotfound = .absent)
+        if (!identical(a, .absent) && !identical(b, .absent) && !identical(a, b)) return(FALSE)
+    }
+    TRUE
 }
+.absent <- new.env(parent = emptyenv())
+.free_variables <- function(f) setdiff(all.vars(body(f)), names(formals(f)))
+.KERNELS <- c("linkinv", "mu.eta", "variance", "dev.resids", "validmu", "valideta")
 
 .native_family <- function(family) {
     name <- family$family
@@ -248,16 +259,20 @@
             statmod::tweedie(var.power = tweedie_var_power(family), link.power = tweedie_link_power(family))
         }
     }, error = function(e) NULL)
-    !is.null(ref) && all(vapply(c("linkinv", "mu.eta", "variance", "dev.resids", "validmu", "valideta"),
-                               function(nm) .same_kernel(family[[nm]], ref[[nm]]), logical(1)))
+    if (is.null(ref)) return(FALSE)
+    free <- attr(ref, "free.variables")
+    for (nm in .KERNELS) if (!.same_kernel(family[[nm]], ref[[nm]], free[[nm]])) return(FALSE)
+    TRUE
 }
 
 # Default starting coefficients for fastglm(): the intercept-only fit,
 # mu = weighted mean of y, placed on the first intercept column. The IRLS
 # loop halves an invalid first step back toward these coefficients, so they
 # must give a valid fit. Falls back to zeros (the earlier default) when there
-# is no intercept column, the mean is on the boundary of the link's domain,
-# or the offsets make the intercept-only fit invalid.
+# is no intercept column or the mean is on the boundary of the link's domain.
+# When an offset makes the intercept-only fit at linkfun(ybar) invalid (for
+# example with the inverse link, where 1/ybar + offset can be negative), the
+# intercept is shifted as for streamed fits; see .feasible_start_offset().
 .feasible_start <- function(x, y, weights, offset, family, valideta, validmu, is.int) {
     start <- numeric(ncol(x))
     j <- which(is.int)[1L]
@@ -271,7 +286,11 @@
     ok <- tryCatch({ mu <- family$linkinv(eta)
                      isTRUE(valideta(eta)) && isTRUE(validmu(mu)) && all(is.finite(mu)) },
                    error = function(e) FALSE)
-    if (!ok) return(start)
+    if (!ok) {
+        shifted <- if (any(offset != 0)) .feasible_start_offset(x[1L, ], is.int, sum(weights * y) / sum(weights),
+            min(offset), max(offset), sum(weights * offset) / sum(weights), family)
+        return(if (is.null(shifted)) start else shifted)
+    }
     start[j] <- b / cval
     start
 }
@@ -282,7 +301,12 @@
     cache <- new.env(parent = emptyenv())
     function(name, link) {
         key <- paste0(name, ":", link)
-        if (is.null(cache[[key]])) cache[[key]] <- get(name, asNamespace("stats"))(link = link)
+        if (is.null(cache[[key]])) {
+            ref <- get(name, asNamespace("stats"))(link = link)
+            # Used by .native_family() for every fit, so found only once.
+            attr(ref, "free.variables") <- sapply(.KERNELS, function(nm) .free_variables(ref[[nm]]), simplify = FALSE)
+            cache[[key]] <- ref
+        }
         cache[[key]]
     }
 })
@@ -334,9 +358,14 @@ BOUNDARY_WARNING <- paste("the estimate is on the boundary of the valid region f
 # intercept that is valid in every row among a few candidates, including
 # linkfun(ybar / 2) - max(offset), which is valid for the log link.
 .null_glm_fit <- function(y, w, offset, fam) {
-    fit <- function(start) stats::glm.fit(matrix(1, length(y), 1L), y, weights = w,
-                                          offset = offset, family = fam, start = start,
-                                          control = stats::glm.control(maxit = 100))
+    # An invalid step is halved by glm.fit(); its warnings concern only this
+    # auxiliary fit and are not passed on. Nonconvergence still warns.
+    fit <- function(start) withCallingHandlers(
+        stats::glm.fit(matrix(1, length(y), 1L), y, weights = w,
+                       offset = offset, family = fam, start = start,
+                       control = stats::glm.control(maxit = 100)),
+        warning = function(m) if (grepl("NaN|step size truncated", conditionMessage(m)))
+            invokeRestart("muffleWarning"))
     first <- tryCatch(fit(NULL), error = function(e) e)
     if (!inherits(first, "error")) return(first)
     ybar <- sum(w * y) / sum(w)
@@ -351,4 +380,57 @@ BOUNDARY_WARNING <- paste("the estimate is on the boundary of the valid region f
         if (ok) return(fit(b))
     }
     stop(first)
+}
+
+# Evaluates the call of a compiled count fit. When it stops because a
+# factorization is singular, the error names the columns that are linear
+# combinations of others, for each component of `designs`: a list of the design
+# matrix and the rows that the component uses.
+.explain_rank <- function(designs, fit) {
+    tryCatch(fit, error = function(e) {
+        if (!grepl("singular or ill-conditioned", conditionMessage(e), fixed = TRUE)) stop(e)
+        redundant <- lapply(designs, function(d) {
+            x <- d[[1L]][d[[2L]], , drop = FALSE]
+            q <- qr(x)
+            if (q$rank == ncol(x)) return(NULL)
+            j <- q$pivot[seq.int(q$rank + 1L, ncol(x))]
+            if (is.null(colnames(x))) paste("column", j) else colnames(x)[j]
+        })
+        redundant <- redundant[lengths(redundant) > 0L]
+        if (!length(redundant)) stop(e)
+        part <- if (length(designs) > 1L) paste0(" in the ", names(redundant), " component") else ""
+        stop("some predictors are linear combinations of others",
+             if (any(vapply(designs, function(d) !all(d[[2L]]), NA))) " in the rows used" else "",
+             "; remove ", paste0(vapply(redundant, function(v)
+                 paste(sQuote(v, FALSE), collapse = ", "), ""), part, collapse = "; "), call. = FALSE)
+    })
+}
+
+# The coefficient covariance given as 'vcov.' to summary() and confint(): a
+# matrix, or a function of the fit. Rows and columns are matched by name, so
+# a joint covariance with further parameters (such as theta) is accepted.
+.supplied_vcov <- function(object, vcov., b = coef(object)) {
+    V <- if (is.function(vcov.)) vcov.(object) else vcov.
+    if (!is.matrix(V) || !is.numeric(V) || nrow(V) != ncol(V))
+        stop("'vcov.' must be a numeric square matrix or a function that returns one", call. = FALSE)
+    nm <- names(b)
+    if (!is.null(rownames(V)) && !is.null(colnames(V)) && !is.null(nm)) {
+        if (!all(nm %in% rownames(V)) || !all(nm %in% colnames(V)))
+            stop("the row and column names of 'vcov.' must include the fitted coefficients", call. = FALSE)
+        V <- V[nm, nm, drop = FALSE]
+    } else if (nrow(V) != length(b))
+        stop("'vcov.' must have one row and one column per coefficient", call. = FALSE)
+    if (any(diag(V) < 0, na.rm = TRUE) || !isSymmetric(unname(V), tol = 1e-8))
+        stop("'vcov.' must be symmetric with nonnegative variances", call. = FALSE)
+    V
+}
+
+.wald_confint <- function(b, se, parm, level, q) {
+    if (length(level) != 1L || !is.finite(level) || level <= 0 || level >= 1)
+        stop("'level' must lie between zero and one", call. = FALSE)
+    if (is.character(parm)) parm <- match(parm, names(b))
+    if (anyNA(parm)) stop("unknown coefficient in 'parm'", call. = FALSE)
+    out <- b[parm] + outer(se[parm], c(-q, q))
+    dimnames(out) <- list(names(b)[parm], paste0(100 * c((1 - level) / 2, (1 + level) / 2), " %"))
+    out
 }

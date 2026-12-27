@@ -63,9 +63,11 @@ per positive-weight row, and dispersion stationarity where applicable.}
 
 \item{maxit}{maximum number of IRLS iterations.}
 
-\item{firth}{logical; if \code{TRUE} apply Firth bias reduction using
-lagged leverages from the previous IRLS iteration. At convergence,
-the fit solves the same adjusted-score equations as the dense path.}
+\item{firth}{logical; if \code{TRUE} apply Firth bias reduction. The first
+iterations use the leverages of the preceding iteration, which requires
+one pass over the data per iteration. If the iterations converge slowly,
+a second pass computes the leverages at the current estimates. The fit
+solves the same adjusted score equations as a dense fit.}
 
 \item{covariance}{where the information matrix behind the standard errors
 is evaluated. \code{"estimate"} (default) evaluates it at the reported

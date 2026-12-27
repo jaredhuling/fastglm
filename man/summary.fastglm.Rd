@@ -9,6 +9,7 @@
   dispersion = NULL,
   correlation = FALSE,
   symbolic.cor = FALSE,
+  vcov. = NULL,
   ...
 )
 }
@@ -20,6 +21,10 @@
 \item{correlation}{logical; if `TRUE`, the correlation matrix of the estimated parameters is returned.}
 
 \item{symbolic.cor}{logical; if `TRUE`, print the correlations in a symbolic form (see `symnum`) rather than as numbers.}
+
+\item{vcov.}{optional covariance matrix of the coefficients, for example from
+[fastglm_vcov()], or a function that computes it from the fit. It replaces
+the model-based covariance in the standard errors and tests.}
 
 \item{...}{not used}
 }

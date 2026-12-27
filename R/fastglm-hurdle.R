@@ -207,7 +207,7 @@ fastglm_hurdle <- function(formula, data, subset, na.action,
     }
 
     # ---- 3. Dispatch into C++ ------------------------------------------------
-    res <- fit_glm_hurdle(
+    res <- .explain_rank(list(count = list(X_count, wt > 0 & Y_resp > 0), zero = list(Z_zero, wt > 0)), fit_glm_hurdle(
         x_count           = X_count,
         z_zero            = Z_zero,
         y                 = as.numeric(Y_resp),
@@ -228,7 +228,7 @@ fastglm_hurdle <- function(formula, data, subset, na.action,
         linkinv_fun_zero  = zero_family$linkinv,
         dev_resids_fun_zero = zero_family$dev.resids,
         valideta_fun_zero = zero_family$valideta,
-        validmu_fun_zero  = zero_family$validmu)
+        validmu_fun_zero  = zero_family$validmu))
 
     # ---- 4. Cosmetic post-processing -----------------------------------------
     cn_count <- colnames(X_count); if (is.null(cn_count)) cn_count <- paste0("xc", seq_len(ncol(X_count)))

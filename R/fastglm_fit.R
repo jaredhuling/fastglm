@@ -13,7 +13,8 @@
 #' @param control a list of parameters for controlling the fitting process. This is passed to `fastglm_control()`.
 #' @param singular.ok,intercept See [glm.fit()].
 #' @param fastmethod `integer`; the method used for fitting. Allowable values include 0 for the column-pivoted QR decomposition, 1 for the unpivoted QR decomposition, 2 for the LLT Cholesky, 3 for the LDLT Cholesky, 4 for the full pivoted QR decomposition, and 5 for the Bidiagonal Divide and Conquer SVD. Default is 0. Can also be supplied as `method` when not supplied directly as an argument from `glm()` (see Examples).
-#' @param tol `numeric`; threshold tolerance for convergence.
+#' @param tol `numeric`; threshold tolerance for convergence. It can also be
+#'   given as `epsilon`, its name in [stats::glm.control()].
 #' @param maxit `integer`; the maximum number of IRLS iterations.
 #' @param covariance where the information matrix behind the standard errors
 #'   is evaluated. `"estimate"` (default) evaluates it at the reported
@@ -155,7 +156,7 @@ fastglm_fit <- function(x, y,
                       control$maxit, firth = firth, covariance = control$covariance,
                       threads = control$threads, trace = control$trace)
     # The post-fit pass runs at the fit's thread count.
-    restore.threads <- .fastglm_with_threads(res$threads)
+    restore.threads <- .fastglm_with_threads(res$threads, resolved = TRUE)
     on.exit(restore.threads(), add = TRUE)
     if (!singular.ok && res$rank < ncol(x)) stop("singular fit encountered", call. = FALSE)
     res <- .finish_glm(res, if (is.null(offset)) rep(0, NROW(y)) else offset, intercept)
@@ -169,6 +170,9 @@ fastglm_control <- function(fastmethod = 0L, tol = 1e-7, maxit = 100L, firth = F
                             covariance = c("estimate", "previous"), threads = NULL,
                             trace = NULL, ...) {
     covariance <- match.arg(covariance)
+    # stats::glm.control() calls the tolerance 'epsilon'.
+    if (missing(tol) && "epsilon" %in% ...names())
+        tol <- ...elt(which(...names() == "epsilon")[1L])
     if (...length() > 0L && "method" %in% ...names() && identical(fastmethod, 0L)) {
         fastmethod <- ...elt(which(...names() == "method")[1L])
         fastmethod_name <- "method"
@@ -200,6 +204,11 @@ summary.fastglmFit <- function(object, ...) {
 #' @exportS3Method print fastglmFit
 print.fastglmFit <- function(x,...) print.fastglm(x,...)
 
+## The fastglm controls of a formula fit; 'control' itself has the fields of
+## glm.control() unless the fit is bias-reduced or comes from stats::glm().
+.fastglm_fit_control <- function(object)
+    if (is.null(object$fastglm.control)) object$control else object$fastglm.control
+
 ## Methods of stats that refit a formula fit (anova(), drop1(), add1(),
 ## profile()). anova.glm() refits with method = fastglm_fit and the fit's
 ## controls; drop1.glm(), add1.glm(), and profile.glm() refit with
@@ -209,7 +218,7 @@ print.fastglmFit <- function(x,...) print.fastglm(x,...)
 ## bias-reduced fits. The anova.glm() refits use .fastglm_fit_threads().
 .fastglm_stats_refit <- function(object, what, glm.fit = TRUE)
 {
-    ctl <- object$control
+    ctl <- .fastglm_fit_control(object)
     if (glm.fit) {
         if (isTRUE(ctl$firth) || isTRUE(object$firth))
             stop(sprintf("%s() refits by maximum likelihood with stats::glm.fit() and is not available for bias-reduced (firth = TRUE) fits", what),
@@ -293,3 +302,34 @@ profile.fastglmFit <- function(fitted, ...)
     on.exit(no.trace$restore(), add = TRUE)
     NextMethod()
 }
+
+## The influence functions of stats need the QR decomposition of the weighted
+## design, which fastglm_fit() does not keep. It is computed here, and the
+## methods for glm objects do the rest, so that the statistics follow the
+## definitions of the installed version of R. rstandard(), rstudent(),
+## cooks.distance(), and plot() call influence().
+.fastglm_with_qr <- function(model)
+{
+    if (isTRUE(model$firth) || isTRUE(model$control$firth))
+        stop("influence statistics are not available for bias-reduced (firth = TRUE) fits",
+             call. = FALSE)
+    w <- model$weights
+    good <- w > 0
+    # Only the columns with an estimate: the fit and qr() can omit different
+    # members of a set of redundant predictors.
+    X <- as.matrix(stats::model.matrix(model))[, !is.na(model$coefficients), drop = FALSE]
+    model$qr <- qr(X[good, , drop = FALSE] * sqrt(w[good]), tol = 1e-11)
+    if (is.null(names(model$y))) names(model$y) <- rownames(X)
+    class(model) <- c("glm", "lm")
+    model
+}
+
+#' @exportS3Method stats::influence fastglmFit
+influence.fastglmFit <- function(model, do.coef = TRUE, ...)
+    stats::influence(.fastglm_with_qr(model), do.coef = do.coef, ...)
+
+#' @exportS3Method stats::dfbeta fastglmFit
+dfbeta.fastglmFit <- function(model, ...) stats::dfbeta(.fastglm_with_qr(model), ...)
+
+#' @exportS3Method stats::dfbetas fastglmFit
+dfbetas.fastglmFit <- function(model, ...) stats::dfbetas(.fastglm_with_qr(model), ...)

@@ -1,109 +1,262 @@
 ---
-title: "Two-part models for nonnegative continuous outcomes"
+title: "Two-part models for amounts with many zeros"
 author: "Jared Huling"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Two-part models for nonnegative continuous outcomes}
+  %\VignetteIndexEntry{Two-part models for amounts with many zeros}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
 
-```{r setup, include=FALSE}
-knitr::opts_chunk$set(collapse=TRUE, comment="#>", message=FALSE)
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", message = FALSE,
+                      fig.width = 6, fig.height = 3.6, fig.align = "center")
+has_pkgs <- all(vapply(c("Matching", "ggplot2"), requireNamespace, logical(1), quietly = TRUE))
+if (!has_pkgs)
+  knitr::knit_exit("The examples of this vignette require the packages Matching and ggplot2.")
+two <- function(x) sprintf("%.2f", x)
+pct <- function(x) paste0(round(100 * x), "%")
 ```
 
-Health care expenditures and other nonnegative outcomes often contain a substantial proportion of zeros together with a right-skewed positive distribution. A single Gamma regression excludes the zero observations and therefore addresses only the positive-outcome mean. A two-part model describes both the probability of a positive outcome and its conditional mean, allowing inference about the overall mean.
+Amounts such as medical costs, earnings, or the consumption of alcohol are often exactly zero for a substantial part of a population, while the positive amounts are skewed, with a few very large values. A treatment may change how many people have a positive amount, how large the amount is for those people, or both. A two-part model describes these with two regressions, one for the probability of a positive amount and one for its mean. The two are then combined to obtain effects on the overall mean, which is usually the quantity of interest for a policy or a budget.
 
-Let $\pi(z)=\Pr(Y>0\mid z)$ and $m(x)=E(Y\mid Y>0,x)$. We use a binomial regression for $\pi(z)$ and a Gamma regression with a log link for $m(x)$. The resulting marginal mean is
-\[
-E(Y\mid x,z)=\pi(z)m(x).
-\]
-The two regressions describe different quantities: whether an outcome is positive and how large it is when positive. Under the stated likelihood model, their coefficient uncertainty separates into two covariance blocks, with zero covariance between the blocks. Uncertainty in the overall mean still depends on both regressions. The delta method approximates this uncertainty by calculating how small changes in either set of coefficients change the product $\pi(z)m(x)$.
+**Model:** [data](#tp-data) · [the two parts](#tp-parts) · [fitting](#tp-fit)
 
-# Fitting and interpreting the components
+**Results:** [tests](#tp-tests) · [effect on the mean](#tp-mean) · [individual predictions](#tp-predict)
+
+**Assessment:** [checking the model](#tp-check) · [coverage](#tp-coverage) · [other designs](#tp-designs)
+
+**Reference:** [assumptions](#tp-assumptions) · [functions](#tp-functions)
+
+## Earnings after a job training program {#tp-data}
+
+The `lalonde` data in the *Matching* package come from the National Supported Work program, in which people with poor employment prospects were assigned at random to a job training program or to a control group. The data include 445 men. The outcome is earnings in 1978, after the program, which we express in thousands of dollars. We also use age, years of education, and whether the person had any earnings in 1975, before the program.
 
 ```{r}
 library(fastglm)
-set.seed(619)
-d <- data.frame(age=rnorm(800,50,10), severity=rnorm(800))
-probability <- plogis(-.4+.02*(d$age-50)+.5*d$severity)
-positive_mean <- exp(5+.015*(d$age-50)+.4*d$severity)
-d$cost <- rbinom(800,1,probability)*rgamma(800,shape=2,scale=positive_mean/2)
-fit <- fastglm_twopart(cost~age+severity|age+severity,data=d)
+data("lalonde", package = "Matching")
+jobs <- transform(lalonde, earnings = re78 / 1000,
+                  treat = factor(treat, labels = c("control", "training")),
+                  worked75 = factor(re75 > 0, labels = c("no", "yes")))
+groups <- with(jobs, data.frame(
+  positive = tapply(earnings > 0, treat, mean),
+  mean_if_positive = tapply(earnings, treat, function(y) mean(y[y > 0])),
+  mean = tapply(earnings, treat, mean)))
+round(groups, 3)
+```
+
+About a third of the men in the control group and a quarter of those in the training group had no earnings. Average earnings were about `r two(diff(groups$mean))` thousand dollars higher with training.
+
+## The two parts of the mean {#tp-parts}
+
+The mean in each group is the proportion with positive earnings times the mean of the positive earnings. In the control group, this is $0.646\times 7.049=4.555$. The difference between the groups can therefore be divided into a part due to employment and a part due to the amount earned.
+
+```{r}
+p <- groups$positive
+m <- groups$mean_if_positive
+c(employment = (p[2] - p[1]) * m[1], amount = p[2] * (m[2] - m[1]),
+  total = diff(groups$mean))
+```
+
+If the additional men with positive earnings had earned as much as the employed men in the control group, average earnings would have increased by `r two((p[2] - p[1]) * m[1])` thousand dollars. The remaining `r two(p[2] * (m[2] - m[1]))` are due to the higher mean of the positive earnings.
+
+The two-part model extends this calculation to several predictors. With predictors $z$ for the first part and $x$ for the second, which are often the same, the overall mean is
+$$
+E(Y\mid x,z)=\pi(z)\,m(x),\qquad
+\operatorname{logit}\pi(z)=z^\top\gamma,\qquad
+\log m(x)=x^\top\beta ,
+$$
+where $\pi(z)$ is the probability of a positive amount and $m(x)$ is the mean of the positive amounts. The first part is a logistic regression. For the second, we use a regression with a Gamma distribution, whose standard deviation is proportional to its mean. This is often suitable for skewed amounts, for which larger means tend to be accompanied by greater variation.
+
+## Fitting the model {#tp-fit}
+
+A formula with one set of predictors uses them in both parts. A formula such as `earnings ~ treat + educ | treat + age` specifies the predictors of the positive amounts first and those of the probability second.
+
+```{r}
+fit <- fastglm_twopart(earnings ~ treat + age + educ + worked75, data = jobs)
 summary(fit)
 ```
 
-The first right-hand side specifies the positive-outcome regression, and the second specifies the probability of a positive outcome. A formula with a single right-hand side uses the same predictors in both regressions. The two regressions can therefore reflect different mechanisms when scientific knowledge supports that specification.
-
-An association can be tested within either component or jointly across both. The `positive` component describes the amount among positive outcomes, whereas the `binary` component describes the probability of a positive outcome. The default tests the selected term wherever it occurs in the two regressions.
+The coefficients with the prefix `positive_` belong to the mean of the positive amounts, and those with the prefix `zero_` to the probability that the amount is positive. Exponentiated, they are ratios of means and odds ratios, respectively.
 
 ```{r}
-fastglm_wald_test(fit,terms="severity",component="positive")
-fastglm_wald_test(fit,terms="severity",component="binary")
-fastglm_wald_test(fit,terms="severity")
+ratios <- exp(cbind(ratio = coef(fit), confint(fit)))
+round(ratios[c("zero_treattraining", "positive_treattraining"), ], 2)
 ```
 
-These Wald tests use a first-order chi-square approximation. They assess the specified regression coefficients and do not test whether the entire two-part distribution is appropriate. A factor with several levels is tested as a complete formula term, avoiding separate tests of each reference-level comparison.
-
-# Marginal predictions
-
-A coefficient in the positive-outcome regression describes a conditional association among observations with positive outcomes. Its effect on the overall mean also depends on the binary regression. Predictions make this distinction explicit.
-
-```{r}
-new <- data.frame(age=c(40,60),severity=c(0,0))
-cbind(probability_positive=1-predict(fit,new,type="zero"),
-      positive_mean=predict(fit,new,type="count"),
-      marginal_mean=predict(fit,new,type="response"))
-predict(fit,new,type="response",se.fit=TRUE)
+```{r, include = FALSE}
+zt <- ratios["zero_treattraining", ]
+pt <- ratios["positive_treattraining", ]
 ```
 
-The standard errors condition on the supplied covariates and use the model-based covariance of both regressions. They do not account for model selection or misspecification of the positive-outcome distribution. Simulation provides a complementary assessment of the fitted zero frequency and positive tail.
+At the same values of the other predictors, the odds of having any earnings are estimated to be `r two(zt[1])` times as high with training (95% confidence interval `r two(zt[2])` to `r two(zt[3])`). Among men with earnings, the mean is `r pct(pt[1] - 1)` higher with training, but the interval, `r two(pt[2])` to `r two(pt[3])`, includes a ratio of one.
+
+The two ratios differ in their interpretation. The treatment was assigned at random, so the first one compares similar groups. The second compares only the men with earnings, and training may have influenced who these men are. If some men found work only because of the training, they are included in the training group and have no counterpart among the employed men of the control group. The ratio is therefore a description of the positive amounts and not necessarily an effect of training on the earnings of any particular person. The effect on overall mean earnings, which we estimate [below](#tp-mean), includes all men and does not have this problem.
+
+## Tests of a treatment effect {#tp-tests}
+
+The hypothesis that training is unrelated to earnings concerns one coefficient in each part. The function `fastglm_wald_test()` tests them jointly by default, or separately with the argument `component`.
 
 ```{r}
-replicates <- simulate(fit,nsim=2,seed=620)
-vapply(replicates,mean,numeric(1))
-mean(d$cost)
+both <- fastglm_wald_test(fit, terms = "treat")
+both
+c(employment = fastglm_wald_test(fit, terms = "treat", component = "binary")$p.value,
+  amount = fastglm_wald_test(fit, terms = "treat", component = "positive")$p.value)
 ```
 
-The `firth=TRUE` option modifies the estimating equations to reduce the leading small-sample bias in both regressions. For the Gamma regression, it also adjusts the equation used to estimate dispersion, which determines the spread of positive outcomes around their conditional mean. It can be useful when the positive subset is small, although numerical convergence and the adequacy of both mean models still require examination.
-
-# Comparing average outcomes
-
-A change in a predictor can affect both the probability of a positive outcome and its amount. An average prediction contrast combines these changes on the outcome scale. The function supplied through `contrast` below increases severity by one unit in both regression designs and leaves the other predictors unchanged. The reported estimate is the average change in the fitted overall mean.
+The joint test gives some evidence of a difference (p = `r two(both$p.value)`), which is mostly due to employment. A joint test can detect effects of opposite signs that cancel in the overall mean, whereas a test of the overall mean tends to have more power if both effects have the same sign. The likelihood-ratio test compares the model with one that omits the treatment from both parts and gives a similar result.
 
 ```{r}
-change_severity <- function(design) {
-    design$count[,"severity"] <- design$count[,"severity"]+1
-    design$zero[,"severity"] <- design$zero[,"severity"]+1
-    design
+without <- fastglm_twopart(earnings ~ age + educ + worked75, data = jobs)
+anova(without, fit)
+```
+
+## Effect on mean earnings {#tp-mean}
+
+The overall mean depends on both sets of coefficients, so neither ratio describes the effect on it. The function `fastglm_average()` predicts the overall mean for each person and averages the predictions. We compare the average if all 445 men received training with the average if none did. The function given as `contrast` changes the treatment column in the design matrices of the two parts, which are called `count` for the positive amounts and `zero` for the probability.
+
+```{r}
+train <- function(design) {
+  design$count[, "treattraining"] <- 1
+  design$zero[, "treattraining"] <- 1
+  design
 }
-fastglm_average(fit,contrast=change_severity)
+V <- fastglm_vcov(fit)
+control <- transform(jobs, treat = factor("control", levels = levels(treat)))
+training <- transform(jobs, treat = factor("training", levels = levels(treat)))
+effect <- rbind(
+  control = fastglm_average(fit, newdata = control, vcov. = V),
+  training = fastglm_average(fit, newdata = training, vcov. = V),
+  difference = fastglm_average(fit, newdata = control, contrast = train, vcov. = V))
+round(effect, 2)
 ```
 
-This comparison conditions on the observed predictor distribution and describes the fitted association. A causal interpretation requires additional assumptions about treatment assignment, confounding, and the meaning of the intervention. If only the positive-outcome process is to be changed, the transformation can instead modify `design$count` alone.
+Training is estimated to increase average earnings by `r two(effect["difference", 1])` thousand dollars (95% confidence interval `r two(effect["difference", 3])` to `r two(effect["difference", 4])`). Since the program was assigned at random, this difference can be interpreted as its average effect for these men, provided that the model for the mean is adequate. We use a robust covariance, which `fastglm_vcov()` computes for both parts together. It does not require the positive amounts to have a Gamma distribution.
 
-Repeated outcomes within the same patient or site can make the model-based standard errors inappropriate. Cluster-robust covariance sums the estimating contributions from both regressions within each independent group. Their estimation errors may then be related across components even though the likelihood-based covariance has separate blocks.
+Changing only one of the two design matrices gives the increase attributable to that part, as in the calculation by hand.
 
 ```{r}
-cluster <- rep(seq_len(160),each=5)
-V <- fastglm_vcov(fit,type="HC1",cluster=cluster,full=TRUE)
-fastglm_average(fit,contrast=change_severity,vcov.=V)
-fastglm_wald_test(fit,terms="severity",vcov.=V)
+train_zero <- function(design) {
+  design$zero[, "treattraining"] <- 1
+  design
+}
+fastglm_average(fit, newdata = control, contrast = train_zero, vcov. = V)
 ```
 
-The joint test uses the same cross-component covariance as the average comparison. The group identifiers in this example are illustrative. Actual identifiers should follow the sampling structure, and inference requires enough independent groups for the approximation to be useful. Robust covariance for mean-bias-reduced two-part fits is not currently supported; their Wald tests use the model-based first-order convention. A cluster bootstrap through `fastglm_bootstrap()` provides a refitting-based alternative under the same independence assumption; the count-model vignette gives a worked example.
+```{r, include = FALSE}
+employment <- fastglm_average(fit, newdata = control, contrast = train_zero, vcov. = V)
+```
 
-# Reading large outcome datasets in blocks
+An increase of `r two(employment$estimate)` thousand dollars, about `r pct(employment$estimate / effect["difference", 1])` of the total, corresponds to the higher probability of having earnings. For a continuous predictor, `fastglm_marginal_effects(fit, "educ")` gives the average change in mean earnings per additional year of education.
 
-The same two-part model can be fitted when the complete predictor matrix cannot be kept in memory. A reader supplies blocks of rows, and `fastglm_source()` records the common factor coding and transformations. Both component regressions then revisit the same data as their coefficients are updated.
+## Predictions for individual covariate values {#tp-predict}
+
+The function `predict()` returns each part of the model for given values of the predictors. The argument `type` selects the probability of a zero, the mean of the positive amounts, or the overall mean.
 
 ```{r}
-read_cost <- function(k) d[((k-1)*200+1):(k*200),]
-cost_source <- fastglm_source(read_cost,4,
-    formula=cost~age+severity|age+severity,prototype=d)
-stream_fit <- fastglm_twopart(cost_source)
-max(abs(unname(coef(stream_fit))-unname(coef(fit))))
-fastglm_average(stream_fit)
+new <- data.frame(treat = levels(jobs$treat), age = 25, educ = 10, worked75 = "no")
+data.frame(treat = new$treat,
+           positive = 1 - predict(fit, new, type = "zero"),
+           mean_if_positive = predict(fit, new, type = "count"),
+           mean = predict(fit, new, type = "response"))
+predict(fit, new, type = "response", se.fit = TRUE)
 ```
 
-The fit retains the reader and coefficient summaries, allowing predictions and average outcomes to be calculated by another pass through the blocks. This reduces design memory while requiring the observations to remain accessible and unchanged. Sparse predictor matrices are also supported through `fastglm_twopart(X, response=y, z=Z)`, where `X` specifies the positive-outcome regression and `Z` the probability of a positive outcome.
+The standard errors take the uncertainty of both parts into account. They describe the uncertainty of the mean for men with these characteristics. The earnings of a single man vary much more.
+
+## Checking the model {#tp-check}
+
+Data simulated from the fitted model should resemble the observed data. We generate 200 data sets and compare the proportion of zeros, the mean, and the standard deviation with the observed values.
+
+```{r}
+simulated <- simulate(fit, nsim = 200, seed = 711)
+describe <- function(y) c(zeros = mean(y == 0), mean = mean(y), sd = sd(y))
+ranges <- apply(sapply(simulated, describe), 1, quantile, c(0.025, 0.975))
+round(rbind(observed = describe(jobs$earnings), ranges), 2)
+```
+
+The observed values lie within the ranges that contain 95% of the simulated ones. The proportion of zeros and the mean are nearly reproduced by any such fit, whereas the standard deviation depends on the assumed distribution. The next figure compares the distributions of the positive earnings in more detail.
+
+```{r, fig.alt = "Observed quantiles of positive earnings against the medians of simulated quantiles, with 95 percent ranges. The points follow the diagonal, and all lie within the ranges."}
+library(ggplot2)
+probs <- seq(0.02, 0.99, length.out = 40)
+positive_quantiles <- function(y) quantile(y[y > 0], probs, names = FALSE)
+q <- apply(sapply(simulated, positive_quantiles), 1, quantile, c(0.025, 0.5, 0.975))
+quantiles <- data.frame(observed = positive_quantiles(jobs$earnings),
+                        lower = q[1, ], median = q[2, ], upper = q[3, ])
+ggplot(quantiles, aes(median, observed)) +
+  geom_abline(color = "gray60") +
+  geom_linerange(aes(xmin = lower, xmax = upper), color = "gray70") +
+  geom_point(color = "#0072B2") +
+  labs(x = "Simulated quantile (thousands of dollars)",
+       y = "Observed quantile") +
+  theme_minimal()
+```
+
+All observed quantiles lie within the ranges of the simulated ones. Between 12 and 21 thousand dollars they are somewhat smaller than the simulated medians, and the highest one is larger, so the upper tail of the observed earnings may be slightly longer than that of a Gamma distribution. If the points departed strongly from the line, the estimated means could still be adequate, but predictions of high amounts would not be reliable.
+
+## Coverage of the confidence interval {#tp-coverage}
+
+The next simulation examines the interval for the difference in means. Each data set has 445 observations with a randomized treatment and one other predictor. The treatment increases both the probability of a positive amount and its mean. We compare the two-part model with the interval of a *t* test, which uses only the two group means.
+
+```{r}
+true_mean <- function(a) {
+  integrate(function(x) plogis(0.6 + 0.5 * a + 0.3 * x) * exp(1.9 + 0.1 * a + 0.4 * x) *
+              dnorm(x), -8, 8)$value
+}
+truth <- true_mean(1) - true_mean(0)
+to_treated <- function(design) {
+  design$count[, "a"] <- 1
+  design$zero[, "a"] <- 1
+  design
+}
+one_data_set <- function(seed) {
+  set.seed(seed)
+  a <- rep(0:1, length.out = 445)
+  x <- rnorm(445)
+  y <- rbinom(445, 1, plogis(0.6 + 0.5 * a + 0.3 * x)) *
+    rgamma(445, shape = 1, scale = exp(1.9 + 0.1 * a + 0.4 * x))
+  fit <- fastglm_twopart(cbind(intercept = 1, a = a, x = x), response = y)
+  average <- fastglm_average(fit, newdata = cbind(intercept = 1, a = 0, x = x),
+                             contrast = to_treated, vcov. = fastglm_vcov(fit))
+  two_part <- c(average$conf.low, average$conf.high)
+  t_test <- t.test(y[a == 1], y[a == 0])$conf.int
+  c(covers_two_part = two_part[1] < truth && truth < two_part[2],
+    covers_t = t_test[1] < truth && truth < t_test[2],
+    width_two_part = diff(two_part), width_t = diff(t_test))
+}
+results <- rowMeans(sapply(73000 + 1:1000, one_data_set))
+round(results, 3)
+```
+
+Both intervals contain the true difference in about 95% of the data sets. The interval from the two-part model is on average `r pct(1 - results[["width_two_part"]] / results[["width_t"]])` narrower because the model uses the additional predictor to explain part of the variation in the amounts.
+
+## Clustered, small, and large data {#tp-designs}
+
+If the data contain several amounts per person, or persons from the same site, the covariance should be computed with the argument `cluster`, for example `fastglm_vcov(fit, type = "HC1", cluster = site)`. It adds the contributions of both parts within each cluster, so a relation between the probability and the amount within a cluster is taken into account. The vignette on [robust and clustered standard errors](clustered-fastglm.html) discusses the choice of clusters and the number that is needed.
+
+The second part uses only the positive amounts, so its sample size can be small even if the data set is not. With `firth = TRUE`, both parts are fitted with [bias reduction](firth-fastglm.html), which also yields finite estimates if a predictor separates the zeros from the positive amounts.
+
+Data that are too large for memory can be read in blocks. The call `fastglm_twopart(source)` then takes a source of blocks in place of the data, as described in the vignette on [large data](large-data-fastglm.html).
+
+## Assumptions {#tp-assumptions}
+
+* The zeros are actual values, such as no earnings. If a zero may stand for an amount that is too small to be measured, a model for censored data is needed.
+* The logistic regression and the log-linear model for the positive amounts are adequate. If the positive amounts do not have a Gamma distribution, the estimates of the mean remain valid, but the standard errors should be robust.
+* Observations are independent, or the covariance accounts for their clusters.
+* An effect on the positive amounts alone compares groups that the treatment itself may have changed, as explained [above](#tp-fit).
+
+## Functions {#tp-functions}
+
+| Purpose | Function |
+|:--|:--|
+| Fit | `fastglm_twopart()` |
+| Coefficients and confidence intervals | `summary()`, `confint()` |
+| Tests in one part or both | `fastglm_wald_test(component = )` |
+| Comparison of nested models | `anova()`, `drop1()` |
+| Predictions for each part or the overall mean | `predict(type = )` |
+| Average means and their differences | `fastglm_average()` |
+| Average change per unit of a predictor | `fastglm_marginal_effects()` |
+| Robust and clustered covariance | `fastglm_vcov()` |
+| Resampling | `fastglm_bootstrap()` |
+| Simulated data from the fitted model | `simulate()` |

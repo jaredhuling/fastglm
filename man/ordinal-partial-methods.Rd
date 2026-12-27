@@ -40,6 +40,7 @@
   level = 0.95,
   method = c("wald", "profile"),
   control = list(),
+  vcov. = NULL,
   ...
 )
 

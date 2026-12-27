@@ -89,9 +89,9 @@ fastglm_truncated <- function(x, y = NULL, data = NULL, dist = c("poisson", "neg
     if (is.null(start)) start <- .lm.fit(x * sqrt(weights), (log(y) - offset)*sqrt(weights))$coefficients
     if(!is.numeric(start) || length(start)!=ncol(x) || any(!is.finite(start)))
         stop("starting coefficients must be finite and match the design columns",call.=FALSE)
-    res <- fit_glm_truncated(x, as.numeric(y), weights, offset, start,
+    res <- .explain_rank(list(count = list(x, weights > 0)), fit_glm_truncated(x, as.numeric(y), weights, offset, start,
         dist == "negbin", if (is.null(theta)) -1 else theta, is.null(theta),
-        tol, as.integer(maxit), outer.tol, as.integer(outer.maxit))
+        tol, as.integer(maxit), outer.tol, as.integer(outer.maxit)))
     cn <- colnames(x); if (is.null(cn)) cn <- paste0("X", seq_len(ncol(x)))
     names(res$coefficients) <- names(res$se) <- cn
     dimnames(res$cov.unscaled) <- list(cn, cn)
@@ -180,12 +180,13 @@ predict.fastglm_truncated <- function(object, newdata = NULL,
 }
 
 #' @exportS3Method summary fastglm_truncated
-summary.fastglm_truncated <- function(object,...) {
-    b <- coef(object); se <- sqrt(diag(vcov(object))); z <- b/se
+summary.fastglm_truncated <- function(object,vcov.=NULL,...) {
+    b <- coef(object); z <- b/(se <- .summary_se(object,vcov.))
     structure(list(call=object$call, title="Zero-truncated regression", coefficients=cbind(Estimate=b,`Std. Error`=se,
         `z value`=z,`Pr(>|z|)`=2*pnorm(-abs(z))),loglik=object$loglik,
         nobs=object$nobs,theta=object$theta,SE.theta=object$SE.theta,
-        converged=object$converged),class="summary.fastglm_count")
+        converged=object$converged,
+        covariance.type=if(!is.null(vcov.)) "supplied covariance"),class="summary.fastglm_count")
 }
 #' @export
 residuals.fastglm_truncated <- function(object,type=c("response","pearson"),...) {

@@ -177,14 +177,14 @@ test_that("an empty category errors with its name", {
 test_that("separation warns without bias reduction and not with it", {
     s <- vglm_separated_data()
     expect_warning(fit <- fastglm_multinom(s$x, s$y),
-                   "fastglm: fitted probabilities numerically 0 or 1 occurred; consider firth = TRUE",
-                   fixed = TRUE)
+                   "estimates are infinite (separation)", fixed = TRUE)
     expect_true(fit$separation)
+    expect_true("C:x1" %in% fit$infinite.estimates)
     expect_gt(max(abs(fit$coefficients)), 10)
     expect_no_warning(fb <- fastglm_multinom(s$x, s$y, firth = TRUE))
     expect_true(fb$firth)
     expect_true(fb$converged)
-    expect_false(fb$separation)  # finite estimates: no fitted probability at 0 or 1
+    expect_false(fb$separation)
     expect_lt(max(abs(fb$coefficients)), 10)
 })
 
@@ -204,8 +204,36 @@ test_that("small fitted probabilities without separation do not trigger the sepa
     expect_true(fit$converged)
 
     s <- vglm_separated_data()
-    expect_warning(sep <- fastglm_multinom(s$x, s$y), "numerically 0 or 1")
+    expect_warning(sep <- fastglm_multinom(s$x, s$y), "separation")
     expect_true(sep$separation)
+})
+
+test_that("separation is recognized from the iterations and not from fitted probabilities", {
+    # An empty cell gives infinite estimates although no fitted probability is
+    # numerically 0 or 1. The estimates of the other coefficients are finite.
+    counts <- rbind(c(11, 10, 3, 3), c(14, 16, 9, 6), c(14, 10, 6, 0))
+    d <- data.frame(group = factor(rep(c("a", "b", "c"), rowSums(counts))),
+                    y = factor(rep(rep(1:4, 3), t(counts))))
+    expect_warning(fit <- fastglm_multinom(y ~ group, data = d), "separation")
+    expect_gt(min(fit$fitted.values), 10 * .Machine$double.eps)
+    expect_true(fit$separation)
+    expect_identical(fit$infinite.estimates, "4:groupc")
+    expect_identical(fastglm_diagnostics(fit)$infinite.estimates, "4:groupc")
+    expect_output(print(fastglm_diagnostics(fit)), "Infinite estimates \\(separation\\): 4:groupc")
+    source <- fastglm_source(function(k) d[seq(k, nrow(d), 3L), ], 3L, formula = y ~ group,
+                             prototype = d[0L, ])
+    expect_warning(streamed <- fastglm_multinom(source), "separation")
+    expect_identical(streamed$infinite.estimates, "4:groupc")
+
+    # Probabilities below 1e-15 at large distances, with finite estimates.
+    set.seed(911)
+    x <- c(rexp(400, 1/5), 60, 70)
+    eta <- cbind(0, 2 - x)
+    p <- exp(eta) / rowSums(exp(eta))
+    y <- factor(ifelse(runif(402) < p[, 2], "near", "all"), c("all", "near"))
+    expect_no_warning(fit <- fastglm_multinom(y ~ x))
+    expect_lt(min(fit$fitted.values), 1e-15)
+    expect_false(fit$separation)
 })
 
 test_that("bias-reduced fit agrees with brglm2", {

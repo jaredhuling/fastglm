@@ -9,6 +9,9 @@
 #'   the layout of `coef()` for `nnet::multinom()`.
 #' @param parm coefficients, by name or position; defaults to all.
 #' @param level confidence level.
+#' @param vcov. for `summary()` and `confint()`, an optional covariance matrix
+#'   of the coefficients, for example from [fastglm_vcov()], or a function that
+#'   computes it from the fit.
 #' @param type for `residuals()`, `"response"` (observed minus fitted
 #'   proportions) or `"pearson"` (the response residual divided by
 #'   `sqrt(p (1 - p) / m)`, with `m` the row's number of trials: the row total
@@ -79,7 +82,7 @@ vcov.fastglm_vglm <- function(object, ...) object$cov.unscaled
 
 #' @rdname fastglm-vglm-methods
 #' @export
-confint.fastglm_vglm <- function(object, parm, level = 0.95, ...) {
+confint.fastglm_vglm <- function(object, parm, level = 0.95, ..., vcov. = NULL) {
     # Only Wald intervals exist; a request for another method is an error
     # rather than a silent Wald interval.
     method <- list(...)$method
@@ -98,7 +101,7 @@ confint.fastglm_vglm <- function(object, parm, level = 0.95, ...) {
         stop("invalid 'parm'", call. = FALSE)
     a <- (1 - level) / 2
     q <- qnorm(1 - a)
-    se <- .vglm_se(object)
+    se <- if (is.null(vcov.)) .vglm_se(object) else sqrt(diag(.supplied_vcov(object, vcov., b)))
     out <- cbind(b[parm] - q * se[parm], b[parm] + q * se[parm])
     dimnames(out) <- list(names(b)[parm],
                           paste(format(100 * c(a, 1 - a), trim = TRUE, digits = 3), "%"))
@@ -206,9 +209,9 @@ print.fastglm_vglm <- function(x, digits = max(3L, getOption("digits") - 3L), ..
 
 #' @rdname fastglm-vglm-methods
 #' @export
-summary.fastglm_vglm <- function(object, ...) {
+summary.fastglm_vglm <- function(object, vcov. = NULL, ...) {
     b <- object$coefficients
-    se <- .vglm_se(object)
+    se <- if (is.null(vcov.)) .vglm_se(object) else sqrt(diag(.supplied_vcov(object, vcov., b)))
     z <- b / se
     tab <- cbind(Estimate = b, "Std. Error" = se, "z value" = z,
                  "Pr(>|z|)" = 2 * pnorm(-abs(z)))
@@ -221,7 +224,8 @@ summary.fastglm_vglm <- function(object, ...) {
                    iter = object$iter, converged = object$converged,
                    convergence.reason = object$convergence.reason,
                    firth = object$firth, aliased = object$aliased,
-                   separation = object$separation, singular = isTRUE(object$singular)),
+                   separation = object$separation, infinite.estimates = object$infinite.estimates,
+                   covariance.type = if (!is.null(vcov.)) "supplied covariance", singular = isTRUE(object$singular)),
               class = c(paste0("summary.", class(object)[1L]), "summary.fastglm_vglm"))
 }
 
@@ -235,6 +239,7 @@ print.summary.fastglm_vglm <- function(x, digits = max(3L, getOption("digits") -
     .fastglm_print_coefficients(x$coefficients, "Coefficients", digits, ...)
     if (any(x$aliased)) cat("\n(", sum(x$aliased), " coefficient(s) not defined because of singularities)\n", sep = "")
     cat("\n")
+    if (!is.null(x$covariance.type)) .fastglm_print_field("Standard errors", x$covariance.type)
     cat("Null deviance:     ", format(x$null.deviance, digits = digits), "\n", sep = "")
     .vglm_print_fit_line(x, digits)
     cat("Log likelihood: ", format(x$loglik, digits = digits), " (", x$rank, " parameters, ",
@@ -242,8 +247,10 @@ print.summary.fastglm_vglm <- function(x, digits = max(3L, getOption("digits") -
     cat("AIC: ", format(x$AIC, digits = digits), "  BIC: ", format(x$BIC, digits = digits), "\n", sep = "")
     .fastglm_print_convergence(x$converged, x$iter, x$convergence.reason)
     if (isTRUE(x$separation) && !isTRUE(x$firth))
-        cat("Note: fitted probabilities are numerically 0 or 1, so the Wald standard errors are\n",
-            "unreliable; firth = TRUE gives finite estimates.\n", sep = "")
+        cat(strwrap(paste0("Note: the maximum likelihood estimates of some coefficients are infinite (separation): ",
+                           paste(x$infinite.estimates, collapse = ", "), ". Their reported values and standard ",
+                           "errors depend on when the iterations stopped. firth = TRUE gives finite estimates."),
+                    width = 80), sep = "\n")
     if (isTRUE(x$singular))
         cat("Note: the information matrix is numerically singular, so the covariance is a\n",
             "pseudoinverse and standard errors in the singular direction are not reliable.\n", sep = "")

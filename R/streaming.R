@@ -50,9 +50,11 @@
 #' @param y,weights,offset response, prior weights, and offset when
 #'   `chunk_callback` is a design matrix.
 #' @param block.size number of rows read at a time from a design matrix.
-#' @param firth logical; if `TRUE` apply Firth bias reduction using
-#'   lagged leverages from the previous IRLS iteration. At convergence,
-#'   the fit solves the same adjusted-score equations as the dense path.
+#' @param firth logical; if `TRUE` apply Firth bias reduction. The first
+#'   iterations use the leverages of the preceding iteration, which requires
+#'   one pass over the data per iteration. If the iterations converge slowly,
+#'   a second pass computes the leverages at the current estimates. The fit
+#'   solves the same adjusted score equations as a dense fit.
 #' @param threads the number of threads for the compiled computations within
 #'   each block of observations, or `NULL` (default) for the session setting
 #'   of [fastglm_threads()]. Blocks are still read one at a time. Results are

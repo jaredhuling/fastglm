@@ -1,373 +1,389 @@
 ---
-title: "Firth Bias-Reduced GLMs with 'fastglm'"
+title: "Bias reduction for small samples and separation"
 author: "Jared Huling"
-date: "`r Sys.Date()`"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Firth Bias-Reduced GLMs with 'fastglm'}
+  %\VignetteIndexEntry{Bias reduction for small samples and separation}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
 
 ```{r setup, include = FALSE}
-knitr::opts_chunk$set(
-  collapse = TRUE,
-  comment = "#>",
-  warning = FALSE,
-  message = FALSE,
-  echo = TRUE,
-  eval = all(vapply(c("MASS", "brglm2", "logistf", "microbenchmark", "statmod"),
-                    requireNamespace, logical(1), quietly = TRUE))
-)
+has_pkgs <- all(vapply(c("logistf", "brglm2", "ggplot2"), requireNamespace, logical(1),
+                       quietly = TRUE))
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", message = FALSE)
+if (!has_pkgs)
+  knitr::knit_exit("The examples of this vignette require the packages logistf, brglm2 and ggplot2.")
 ```
 
-Maximum likelihood estimates can have substantial bias in small samples. In logistic regression, a predictor or combination of predictors may perfectly distinguish successes from failures, a condition called separation. The ordinary coefficient estimates can then grow without reaching finite values. Mean bias reduction adjusts the estimating equations to reduce their leading small-sample bias; for logistic regression with a logit link it also provides finite estimates under separation when the design has full column rank. The *fastglm* implementation uses the mean-adjusted score method of Firth (1993) and Kosmidis and Firth (2009), selected by `firth=TRUE`:
+Logistic regression can give implausibly large coefficients and standard errors when the outcome is rare or when everyone with a certain characteristic has the same outcome. In the latter case, the maximum likelihood estimate is infinite, and the software reports a number that depends on when its algorithm stopped. A less visible problem is that estimates from small samples tend to be too far from zero, even when they look reasonable. Mean bias reduction (Firth, 1993) addresses both problems. It changes the estimating equations to remove the leading term of the bias, and in logistic regression the resulting estimates are also finite. In *fastglm*, it is requested with `firth = TRUE`.
 
-```{r, eval = FALSE}
-fastglm(x, y, family = binomial(), firth = TRUE)
-```
+We apply the method to a study in which one exposure occurred only among women with the outcome, and show how to obtain confidence intervals and tests that are suitable for such data. The later sections cover other response distributions and the assumptions of the method.
 
-A score is the derivative of the log likelihood with respect to a parameter. Ordinary maximum likelihood sets these derivatives to zero. Mean bias reduction instead sets adjusted scores to zero. For logistic regression with a logit link, this adjustment can be obtained by adding half the log determinant of the information matrix to the log likelihood. The general adjustment need not correspond to such a penalty for other families or links.
+**The problem and the method:** [separation](#firth-separation) · [the adjustment](#firth-adjustment) · [sample size and bias](#firth-bias)
 
-The coefficients are computed by iteratively reweighted least squares (IRLS), a sequence of weighted regression updates. Bias reduction changes the temporary response used in each weighted regression by
+**Inference:** [confidence intervals and tests](#firth-inference) · [accuracy of the intervals](#firth-simulation) · [predicted probabilities](#firth-prediction)
 
-$$
-\xi_i = \frac{\phi \, h_i \, \mu''(\eta_i) \, V(\mu_i)}{2 \, w_i \, [\mu'(\eta_i)]^3}
-$$
+**Other models and computation:** [counts with an empty group](#firth-counts) · [other distributions](#firth-families) · [computation and checks](#firth-convergence) · [assumptions](#firth-assumptions)
 
-Here $X$ is the predictor matrix, $\eta_i$ is the linear predictor, and $\mu(\eta_i)$ is the fitted response mean. The derivatives $\mu'$ and $\mu''$ describe how that mean changes with the linear predictor. The variance function is $V(\mu)$, $w_i$ is the supplied prior weight, and $\phi$ is the dispersion controlling response variation. The diagonal working-weight matrix has entries $W_{ii}=w_i[\mu'(\eta_i)]^2/V(\mu_i)$.
+## Separation in a study of urinary tract infection {#firth-separation}
 
-The value $h_i$ is the $i$th diagonal of $H = W^{1/2} X (X^\top W X)^{-1} X^\top W^{1/2}$. These diagonal values, called leverages, describe the relative influence of each predictor row in the weighted-regression step. They determine how strongly that row's temporary response is adjusted. For families with unknown dispersion, its estimating equation must also be adjusted. The resulting joint calculation corresponds to the `AS_mean` option in *brglm2*.
-
-The additional computation depends on the family, predictor dimension, and number of iterations. Leverage calculations use the matrix decomposition from the weighted regression. Gamma models also require solving an adjusted dispersion equation, so avoiding repeated distribution calculations is particularly useful for that family.
+The `sex2` data in *logistf* describe 239 college women, 130 of whom had a urinary tract infection (`case`). The predictors indicate an age of 24 years or more and the use of oral contraceptives (`oc`), condoms (`vic`), lubricated condoms (`vicl`), spermicide (`vis`), and a diaphragm (`dia`).
 
 ```{r}
 library(fastglm)
-```
-
-# Logistic regression under separation
-
-The `sex2` dataset from *logistf* illustrates logistic regression with separation (Heinze and Schemper, 2002). We compare finite bias-reduced estimates from *fastglm* with those from *logistf*. The maximum likelihood estimate, abbreviated MLE, refers to the ordinary fit without the bias adjustment.
-
-```{r}
 data(sex2, package = "logistf")
-X <- model.matrix(~ age + oc + vic + vicl + vis + dia, data = sex2)
-y <- sex2$case
-
-fit_f <- fastglm(X, y, family = binomial(), firth = TRUE)
-fit_l <- logistf::logistf(case ~ age + oc + vic + vicl + vis + dia,
-                          data = sex2, pl = FALSE, plconf = NULL,
-                          control = logistf::logistf.control(
-                              lconv = 1e-12, gconv = 1e-12, xconv = 1e-12,
-                              maxit = 200L))
-
-cbind(fastglm = unname(coef(fit_f)), logistf = unname(coef(fit_l)))
-max(abs(unname(coef(fit_f)) - unname(coef(fit_l))))
+xtabs(~ dia + case, data = sex2)
 ```
 
-The maximum absolute coefficient difference above measures numerical agreement on this dataset. The following code compares elapsed time for the same bias-reduced regression, excluding profile-likelihood confidence intervals from both fits. The size of any runtime advantage depends on the problem and computing environment:
+All seven women who used a diaphragm had an infection. The likelihood therefore increases as the coefficient of `dia` increases, whatever the values of the other coefficients, and it has no maximum. This situation is called separation. Here it concerns the seven diaphragm users only (quasi-complete separation), and the other coefficients still have finite estimates. Under complete separation, the predictors distinguish all women with and without the outcome.
 
 ```{r}
-mb <- microbenchmark::microbenchmark(
-    fastglm = fastglm(X, y, family = binomial(), firth = TRUE),
-    logistf = logistf::logistf(case ~ age + oc + vic + vicl + vis + dia,
-                               data = sex2, pl = FALSE, plconf = NULL),
-    times = 3L
-)
-knitr::kable(summary(mb, unit = "ms")[, c("expr", "min", "median", "max")], digits = 2,
-             col.names = c("Method", "Minimum (ms)", "Median (ms)", "Maximum (ms)"), row.names = FALSE)
+model <- case ~ age + oc + vic + vicl + vis + dia
+fit_ml <- fastglm(model, data = sex2, family = binomial())
+coef(summary(fit_ml)) |> round(2)
 ```
 
-# Supported families and links
-
-The supported response distributions are binomial, Poisson, Gaussian, Gamma, inverse Gaussian, and negative binomial with theta supplied as a fixed value. The standard family definitions must be used because the bias adjustment depends on distribution derivatives beyond those needed for an ordinary GLM. Quasi families, Tweedie families, and user-modified family calculations are therefore excluded from this estimator.
-
-The following examples compare coefficient estimates with the `AS_mean` option in `brglm2::brglmFit()`. Numerical agreement depends on the stopping tolerances and on how well the predictors distinguish the separate coefficient effects. The log, inverse, and other links specify how the response mean is related to the linear predictor.
+The values printed for `dia` only show where the iterations stopped. The algorithm reports convergence nevertheless, because the likelihood hardly changes once the coefficient is large. A smaller tolerance demonstrates this.
 
 ```{r}
-library(brglm2)
-set.seed(123)
-n <- 500
-x1 <- rnorm(n);  x2 <- rnorm(n)
-X <- cbind(1, x1, x2)
-eta_true <- 0.5 + 0.3 * x1 - 0.2 * x2
+sapply(c(1e-4, 1e-8, 1e-12), function(tol) {
+  fit <- suppressWarnings(fastglm(model, data = sex2, family = binomial(), tol = tol))
+  c(tolerance = tol, dia = coef(fit)[["dia"]],
+    se = sqrt(vcov(fit)["dia", "dia"]), deviance = deviance(fit))
+}) |> t()
 ```
 
-## Binomial (logit, probit, cloglog)
+The coefficient and its standard error continue to increase, although the deviance has reached its limit. In a table of one predictor against the outcome, separation appears as a cell with a zero. It can also result from a combination of several predictors, none of which has an empty cell on its own. A standard error that is much larger than the others, and that increases when the tolerance is reduced, indicates separation in both cases. The function `fastglm_diagnostics()` identifies the coefficients whose estimates would continue to change in further iterations.
 
 ```{r}
-# Largest coefficient difference from brglm2, by link.
-difference_table <- function(differences) {
-    knitr::kable(data.frame(Link = names(differences),
-                            Difference = formatC(differences, format = "e", digits = 1)),
-                 col.names = c("Link", "Largest coefficient difference"), row.names = FALSE)
+fastglm_diagnostics(fit_ml)$infinite.estimates
+```
+
+One response is to remove `dia` from the model. This would discard a predictor that is clearly associated with the outcome, and the other coefficients would no longer be adjusted for diaphragm use. With bias reduction, `dia` can remain in the model.
+
+```{r}
+fit_br <- fastglm(model, data = sex2, family = binomial(), firth = TRUE)
+coef(summary(fit_br)) |> round(2)
+```
+
+The estimate for `dia` is `r sprintf("%.2f", coef(fit_br)["dia"])`, which corresponds to an odds ratio of `r round(exp(coef(fit_br)["dia"]))`. The other coefficients are 4% to 6% closer to zero than the maximum likelihood estimates.
+
+## The adjustment and finite estimates {#firth-adjustment}
+
+### A single binary predictor
+
+The effect of the method is easiest to see in a model with one binary predictor, for which it is equivalent to a familiar correction. The data form a table with four cells, and the estimates are those of maximum likelihood after one half has been added to each cell.
+
+```{r}
+one <- fastglm(case ~ dia, data = sex2, family = binomial(), firth = TRUE, tol = 1e-12)
+cells <- xtabs(~ dia + case, data = sex2) + 0.5
+c(firth = coef(one)[["dia"]],
+  half_added = log(cells["1", "1"] * cells["0", "0"] / (cells["1", "0"] * cells["0", "1"])))
+```
+
+The cell with zero women becomes a cell with one half, and the log odds ratio is finite. The amount that is added follows from the calculation of the bias, as shown next, and it is not chosen by the analyst.
+
+### The general adjustment
+
+In a logistic regression with fitted probabilities $\pi_i$, maximum likelihood solves the score equations $\sum_i (y_i - \pi_i)\, x_{ir} = 0$ for each predictor $r$. The bias of the resulting estimates can be expanded in powers of $1/n$. Its leading term is
+
+$$
+b(\beta) = -\left(X^\top W X\right)^{-1} \sum_i h_i \left(\tfrac{1}{2} - \pi_i\right) x_i,
+$$
+
+where $W$ is the diagonal matrix of the weights $\pi_i(1 - \pi_i)$ and $h_i$ is the leverage of observation $i$, the $i$th diagonal element of $W^{1/2} X (X^\top W X)^{-1} X^\top W^{1/2}$. The leverages lie between zero and one and add up to the number of coefficients. Firth (1993) subtracts the product of the information matrix $X^\top W X$ and this bias from the score. The matrices cancel, and the adjusted equations are
+
+$$
+\sum_{i} \left\{ y_i - \pi_i + h_i\left(\tfrac{1}{2} - \pi_i\right) \right\} x_{ir} = 0.
+$$
+
+An estimate of the bias could also be subtracted from the maximum likelihood estimate directly. This requires a finite estimate, however, and is therefore not possible under separation. The adjusted equations do not have this limitation.
+
+### Interpretation as added observations
+
+The adjusted equations are also the score equations of a larger data set, which contains two additional copies of each observation, one with and one without the event, each with weight $h_i/2$ (Puhr et al., 2017). The example above is a special case, in which the leverages add up to one in each of the two groups. The following code confirms this equivalence for the full model.
+
+```{r}
+h <- hatvalues(fit_br)
+larger <- rbind(transform(sex2, w = 1),
+                transform(sex2, case = 1, w = h / 2),
+                transform(sex2, case = 0, w = h / 2))
+fit_larger <- suppressWarnings(fastglm(model, data = larger, weights = w, family = binomial()))
+max(abs(coef(fit_larger) - coef(fit_br)))
+c(all_women = sum(h), diaphragm_users = sum(h[sex2$dia == 1]))
+```
+
+The copies of all 239 women have a total weight of `r round(sum(h))`, the number of coefficients, so that the data determine most of the result. The copies of the seven diaphragm users have a total weight of about `r round(sum(h[sex2$dia == 1]))`. Half of this weight belongs to copies without an infection, and this small amount is enough to prevent the coefficient of `dia` from increasing indefinitely. The leverages depend on the estimates, so that the weights are not known in advance and this description is not a proof that the estimates are finite.
+
+### Interpretation as a penalty
+
+In logistic regression, the solution of the adjusted equations also maximizes the penalized log likelihood
+
+$$
+\ell^*(\beta) = \ell(\beta) + \tfrac{1}{2} \log \left| X^\top W(\beta) X \right|.
+$$
+
+To verify this, note that the derivative of the weight $w_i = \pi_i(1 - \pi_i)$ with respect to $\beta_r$ is $w_i (1 - 2\pi_i)\, x_{ir}$. The derivative of the penalty is therefore
+
+$$
+\tfrac{1}{2} \operatorname{tr}\left\{ (X^\top W X)^{-1} \sum_i w_i (1 - 2\pi_i)\, x_{ir}\, x_i x_i^\top \right\}
+= \sum_i h_i \left(\tfrac{1}{2} - \pi_i\right) x_{ir},
+$$
+
+because $h_i = w_i\, x_i^\top (X^\top W X)^{-1} x_i$. This is the term that was added to the score. The penalty is the logarithm of the Jeffreys prior, apart from a constant. It decreases without limit when fitted probabilities approach zero or one in such a way that the information about a coefficient vanishes, which is what happens under separation. Kosmidis and Firth (2021) proved that the maximizer is finite for logistic regression whenever $X$ has full column rank. The penalized likelihood is the basis of the profile intervals below.
+
+## Sample size and bias {#firth-bias}
+
+Separation is the extreme case of a more common problem. The following simulation shows the bias in samples without separation. The model has five predictors, the first of which has a true coefficient of 1, and the outcome occurs in about one quarter of the observations.
+
+```{r}
+set.seed(2204)
+beta <- c(-1.5, 1, 0.5, 0, 0, 0)
+simulate_bias <- function(n) {
+  estimates <- replicate(500, {
+    X <- cbind(1, matrix(rnorm(5 * n), n))
+    y <- rbinom(n, 1, plogis(drop(X %*% beta)))
+    ml <- suppressWarnings(fastglm(X, y, family = binomial()))
+    br <- fastglm(X, y, family = binomial(), firth = TRUE)
+    if (max(ml$se) > 50) c(NA, NA, mean(y)) else c(coef(ml)[2], coef(br)[2], mean(y))
+  })
+  finite <- estimates[, !is.na(estimates[1, ])]
+  rmse <- sqrt(rowMeans((finite[1:2, ] - 1)^2))
+  data.frame(n, events = n * mean(estimates[3, ]), ml = mean(finite[1, ]), br = mean(finite[2, ]),
+             rmse_ml = rmse[1], rmse_br = rmse[2])
 }
-y_bin <- rbinom(n, 1, plogis(eta_true))
-df <- data.frame(y = y_bin, x1 = x1, x2 = x2)
+bias <- do.call(rbind, lapply(c(60, 100, 200, 400), simulate_bias))
+knitr::kable(bias, digits = c(0, 0, 2, 2, 2, 2), row.names = FALSE,
+             col.names = c("Observations", "Events (average)", "Mean, maximum likelihood",
+                           "Mean, bias reduction", "RMSE, maximum likelihood",
+                           "RMSE, bias reduction"))
+```
 
-differences <- sapply(c("logit", "probit", "cloglog"), function(lnk) {
-    fam <- binomial(lnk)
-    f <- fastglm(X, y_bin, family = fam, firth = TRUE, tol = 1e-10)
-    b <- glm(y ~ x1 + x2, data = df, family = fam, method = "brglmFit",
-             type = "AS_mean", control = list(epsilon = 1e-10, maxit = 200))
-    max(abs(unname(coef(f)) - unname(coef(b))))
+With 60 observations, the maximum likelihood estimates are `r round(100 * (bias$ml[1] - 1))`% too large on average, and with 400 observations `r round(100 * (bias$ml[4] - 1))`%. The bias-reduced estimates are close to the true value for each sample size. Their root mean squared error (RMSE) is smaller as well, because the adjustment also reduces the variance in this model. The two methods become more similar as the number of events per coefficient increases, and with several hundred events and few predictors the choice between them hardly matters.
+
+## Confidence intervals and tests {#firth-inference}
+
+By default, `confint()` returns a Wald interval, which consists of the estimate plus or minus 1.96 standard errors.
+
+```{r}
+round(confint(fit_br, "dia"), 2)
+```
+
+This interval includes zero, that is, no association, although all seven diaphragm users had an infection. The standard error is only an adequate summary of the uncertainty if values at the same distance below and above the estimate are equally compatible with the data. This is not the case here. If the coefficient were zero, diaphragm users would have the same risk as similar women who did not use a diaphragm, and seven infections among seven women would be unlikely. If the coefficient were twice as large as the estimate, almost all diaphragm users would be infected, as was observed.
+
+A profile interval is based on this comparison. For each possible value of the coefficient, the coefficient is fixed at this value, the other coefficients are estimated again, and the decrease in the penalized log likelihood from its maximum is computed. A value belongs to the 95% interval if the decrease is at most 1.92, which is half of the 95% quantile of the chi-square distribution with one degree of freedom. `fastglm_profile_test()` returns twice the decrease for a given value, so that we can compute it for zero and for twice the estimate.
+
+```{r}
+b <- coef(fit_br)[["dia"]]
+se <- sqrt(vcov(fit_br)["dia", "dia"])
+decrease <- function(value) fastglm_profile_test(fit_br, "dia", null = value)$statistic / 2
+data.frame(value = c(0, 2 * b), profile = c(decrease(0), decrease(2 * b)),
+           wald = ((c(0, 2 * b) - b) / se)^2 / 2) |> round(2)
+```
+
+The decrease is `r sprintf("%.2f", decrease(0))` at zero, which is therefore not in the interval, and `r sprintf("%.2f", decrease(2 * b))` at twice the estimate, which is. The last column contains the decrease that the Wald interval assumes. It depends only on the distance from the estimate and is therefore the same for both values. The figure shows both curves for a range of values. The limits of each interval are the points at which its curve crosses the horizontal line.
+
+```{r firth-profile, echo = FALSE, fig.width = 6.5, fig.height = 3.3, fig.alt = "Penalized log likelihood relative to its maximum as a function of the coefficient of dia. The profile curve falls steeply to the left of the estimate of 3.1 and slowly to the right, and crosses the 95 percent limit of 1.92 below the maximum at 0.8 and 8.0. The symmetric Wald approximation crosses it at -0.2 and 6.4."}
+suppressWarnings(library(ggplot2))
+value <- seq(-0.6, 9, length.out = 80)
+drop <- vapply(value, decrease, 0)
+curves <- rbind(data.frame(value, y = -drop, Curve = "Profile"),
+                data.frame(value, y = -((value - b) / se)^2 / 2, Curve = "Wald approximation"))
+ggplot(curves, aes(value, y, color = Curve, linetype = Curve)) +
+  geom_hline(yintercept = -qchisq(0.95, 1) / 2, color = "gray60", linewidth = 0.4) +
+  geom_vline(xintercept = 0, color = "gray85", linewidth = 0.4) +
+  geom_line(linewidth = 0.9) +
+  annotate("text", x = 9, y = -qchisq(0.95, 1) / 2 + 0.18, label = "95% limit",
+           hjust = 1, size = 3.2, color = "gray40") +
+  scale_color_manual(values = c("Profile" = "#0072B2", "Wald approximation" = "gray45")) +
+  scale_linetype_manual(values = c("Profile" = "solid", "Wald approximation" = "dashed")) +
+  coord_cartesian(ylim = c(-4, 0)) +
+  labs(x = "Coefficient of dia (log odds ratio)", y = "Penalized log likelihood\nrelative to its maximum",
+       color = NULL, linetype = NULL) +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "top", panel.grid.minor = element_blank())
+```
+
+The profile interval is requested with `method = "profile"`.
+
+```{r}
+(ci <- confint(fit_br, "dia", method = "profile"))
+```
+
+It corresponds to odds ratios from `r sprintf("%.1f to about %s", exp(ci[1, 1]), format(signif(exp(ci[1, 2]), 1), big.mark = ","))`. The data thus indicate that infections were more frequent among diaphragm users than among similar women, but seven women are not enough to determine how much more frequent. The estimated odds ratio of `r round(exp(b))` should be reported together with this interval.
+
+### Tests of several coefficients
+
+`fastglm_profile_test()` can also test whether several coefficients are zero. The two variables on condom use, for example, are best tested together, because `vicl` describes a subgroup of the women with `vic`.
+
+```{r}
+fastglm_profile_test(fit_br, c("vic", "vicl"))
+```
+
+`anova()` performs the same type of test for two bias-reduced fits when one model contains all terms of the other. Both functions compute the penalty from the design matrix of the larger model, because the maximized values are otherwise not comparable.
+
+### Profile intervals after maximum likelihood
+
+An infinite estimate does not imply that the data contain no information about the coefficient. The profile interval from the maximum likelihood fit has no upper limit, but its lower limit is finite.
+
+```{r}
+confint(fit_ml, "dia", method = "profile")
+```
+
+Among bias-reduced fits, profile intervals and tests are available for logistic regression with a dense design matrix. For other models, `confint()` gives Wald intervals, which should be interpreted cautiously when separation is present.
+
+## Accuracy of the intervals {#firth-simulation}
+
+To compare the two types of interval under separation, we generate 500 new sets of outcomes for the same women, with the bias-reduced estimates as the true coefficients.
+
+```{r}
+X <- model.matrix(model, sex2)
+truth <- coef(fit_br)
+set.seed(3109)
+results <- replicate(500, {
+  y <- rbinom(nrow(X), 1, fitted(fit_br))
+  ml <- fastglm(X, y, family = binomial())
+  br <- fastglm(X, y, family = binomial(), firth = TRUE)
+  wald <- confint(br, "dia")
+  profile <- confint(br, "dia", method = "profile")
+  c(separated = all(y[sex2$dia == 1] == 1),
+    ml_vic = coef(ml)[["vic"]], br_vic = coef(br)[["vic"]],
+    wald_covers = wald[1] <= truth["dia"] && truth["dia"] <= wald[2],
+    profile_covers = profile[1] <= truth["dia"] && truth["dia"] <= profile[2],
+    wald_above_0 = wald[1] > 0, profile_above_0 = profile[1] > 0)
 })
-difference_table(differences)
+round(rowMeans(results), 2)
 ```
 
-## Poisson (log, sqrt)
-
-```{r}
-y_pois <- rpois(n, exp(eta_true))
-
-differences <- sapply(c("log", "sqrt"), function(lnk) {
-    fam <- poisson(lnk)
-    f <- fastglm(X, y_pois, family = fam, firth = TRUE, tol = 1e-10)
-    b <- glm(y ~ x1 + x2, data = data.frame(y = y_pois, x1 = x1, x2 = x2),
-             family = fam, method = "brglmFit", type = "AS_mean",
-             control = list(epsilon = 1e-10, maxit = 200))
-    max(abs(unname(coef(f)) - unname(coef(b))))
-})
-difference_table(differences)
+```{r, include = FALSE}
+m <- rowMeans(results)
+pct <- function(x) sprintf("%.0f%%", 100 * x)
 ```
 
-## Gamma (log, inverse)
+Among the simulated data sets, `r pct(m["separated"])` had an infection in all seven diaphragm users. The average maximum likelihood estimate for `vic`, which does not cause separation, was `r sprintf("%.2f", m["ml_vic"])` and the average bias-reduced estimate was `r sprintf("%.2f", m["br_vic"])`, compared with a true value of `r sprintf("%.2f", truth["vic"])`. For `dia`, the Wald interval contained the true value in `r pct(m["wald_covers"])` of the data sets and the profile interval in `r pct(m["profile_covers"])`. Although their coverage was similar, the profile interval excluded zero in `r pct(m["profile_above_0"])` of the data sets and the Wald interval in `r pct(m["wald_above_0"])`. The profile interval is therefore more informative in this example, and we recommend it for logistic regression when separation is present or when an estimate is large in relation to its standard error.
+
+These results refer to one design and one set of coefficients. Kosmidis and Firth (2021) note that both types of interval fail to contain the true value if the true coefficients are sufficiently large, because the bias-reduced estimates can take only finitely many values for a given design.
+
+## Predicted probabilities {#firth-prediction}
+
+In a logistic regression with an intercept, the average of the maximum likelihood fitted probabilities equals the observed proportion of events. This does not hold for the adjusted equations. Because the added observations have events and nonevents in equal amounts, the fitted probabilities are shifted slightly toward one half. The difference is usually small in relation to the uncertainty, but it can be important for predictions of a rare outcome, as in the following simulated example with few events.
 
 ```{r}
-y_gam <- rgamma(n, shape = 5, rate = 5 / exp(eta_true))
-
-differences <- sapply(c("log", "inverse"), function(lnk) {
-    fam <- Gamma(lnk)
-    f <- fastglm(X, y_gam, family = fam, firth = TRUE, tol = 1e-10)
-    b <- glm(y ~ x1 + x2, data = data.frame(y = y_gam, x1 = x1, x2 = x2),
-             family = fam, method = "brglmFit", type = "AS_mean",
-             control = list(epsilon = 1e-10, maxit = 200))
-    max(abs(unname(coef(f)) - unname(coef(b))))
-})
-difference_table(differences)
+set.seed(99)
+X <- cbind("(Intercept)" = 1, matrix(rnorm(400 * 4), 400, dimnames = list(NULL, paste0("x", 1:4))))
+y <- rbinom(400, 1, plogis(-4 + 0.6 * X[, "x1"]))
+rare <- fastglm(X, y, family = binomial(), firth = TRUE)
+c(observed = mean(y), fitted = mean(fitted(rare)))
 ```
 
-## Gaussian (identity, log)
+There are `r sum(y)` events, and the average fitted probability is about one third larger than the observed proportion. Puhr et al. (2017) propose to keep the bias-reduced coefficients of the predictors and to estimate the intercept again by maximum likelihood. This can be done with an offset.
 
 ```{r}
-y_gauss <- eta_true + rnorm(n, 0, 0.5)
-
-differences <- sapply(c("identity", "log"), function(lnk) {
-    fam <- gaussian(lnk)
-    y0 <- if (lnk == "log") pmax(y_gauss, 0.01) else y_gauss
-    f <- fastglm(X, y0, family = fam, firth = TRUE, tol = 1e-10)
-    b <- glm(y ~ x1 + x2, data = data.frame(y = y0, x1 = x1, x2 = x2),
-             family = fam, method = "brglmFit", type = "AS_mean",
-             control = list(epsilon = 1e-10, maxit = 200))
-    max(abs(unname(coef(f)) - unname(coef(b))))
-})
-difference_table(differences)
+slopes <- drop(X[, -1] %*% coef(rare)[-1])
+intercept <- fastglm(X[, "(Intercept)", drop = FALSE], y, family = binomial(), offset = slopes)
+c(before = coef(rare)[["(Intercept)"]], after = coef(intercept)[["(Intercept)"]],
+  fitted = mean(fitted(intercept)))
 ```
 
-## Inverse Gaussian (log)
+The corrected intercept should be used for predicted probabilities. The odds ratios and their intervals are not affected.
+
+## Counts with an empty group {#firth-counts}
+
+Separation also occurs in Poisson regression, when no events were observed in one of the groups. Suppose that seven adverse events were observed during 240 person-years in a control group and none during 250 person-years of treatment.
 
 ```{r}
-mu_ig <- exp(eta_true)
-y_ig <- statmod::rinvgauss(n, mean = mu_ig, shape = 5)
-y_ig[y_ig <= 0] <- 0.01
-
-f <- fastglm(X, y_ig, family = inverse.gaussian("log"), firth = TRUE, tol = 1e-10)
-b <- glm(y ~ x1 + x2, data = data.frame(y = y_ig, x1 = x1, x2 = x2),
-         family = inverse.gaussian("log"), method = "brglmFit", type = "AS_mean",
-         control = list(epsilon = 1e-10, maxit = 200))
-difference_table(c(log = max(abs(unname(coef(f)) - unname(coef(b))))))
+trial <- data.frame(arm = c("control", "treated"), events = c(7, 0), years = c(240, 250))
+rates <- fastglm(events ~ arm, data = trial, family = poisson(), offset = log(years), firth = TRUE)
+exp(cbind(rate_ratio = coef(rates), confint(rates))["armtreated", ]) |> round(3)
 ```
 
-# Standard errors
-
-Standard errors describe uncertainty around the fitted coefficients. The reported covariance uses the expected information, which measures how much information the fitted response distribution supplies about those coefficients, evaluated at the bias-reduced estimate. Its diagonal entries give squared standard errors. This is a model-based local approximation; it does not use the curvature of a penalized log likelihood.
-
-Binomial, Poisson, and fixed-theta negative-binomial models have dispersion one. For Gaussian and inverse Gaussian models, the mean-adjusted dispersion estimate is $D/(n-p)$, where $D$ is the deviance, $n$ counts observations with positive weight, and $p$ is the design rank. The deviance measures discrepancy between fitted and observed outcomes. Gamma dispersion requires an additional adjustment to its estimating equation. The fitted dispersion is used consistently in the coefficient adjustment and the covariance calculation.
+The maximum likelihood estimate of the rate ratio is zero, and its logarithm is infinite. In this model, bias reduction is equivalent to adding one half to each of the two counts, so that the estimated rate ratio is $(0.5/250)/(7.5/240)$ = `r sprintf("%.3f", (0.5/250)/(7.5/240))`. The interval is a Wald interval, since profile intervals for bias-reduced fits are limited to logistic regression. It includes one, but as in the previous example, a Wald interval is a poor description of the uncertainty when a group has no events. The profile interval of the maximum likelihood fit gives an upper limit for the rate ratio.
 
 ```{r}
-f <- fastglm(X, y_bin, family = binomial(), firth = TRUE, tol = 1e-10)
-b <- glm(y ~ x1 + x2, data = df, family = binomial(), method = "brglmFit",
-         type = "AS_mean", control = list(epsilon = 1e-10, maxit = 200))
-
-cbind(fastglm_SE = f$se, brglm2_SE = summary(b)$coefficients[, "Std. Error"])
-max(abs(f$se - summary(b)$coefficients[, "Std. Error"]))
+rates_ml <- suppressWarnings(update(rates, firth = FALSE))
+exp(confint(rates_ml, "armtreated", method = "profile")[1, ]) |> round(3)
 ```
 
-# Assessing convergence
+## Other response distributions and links {#firth-families}
 
-A convergence flag records whether the numerical stopping rule was satisfied. For a bias-reduced fit, the adjusted scores provide a more direct assessment of the equations being solved. An ordinary likelihood score can remain appreciably different from zero at a correctly computed bias-reduced estimate, because the adjustment changes the estimating equation. `fastglm_diagnostics()` therefore reports the ordinary and adjusted scores separately.
+For a generalized linear model with mean $\mu_i$, linear predictor $\eta_i$, dispersion $\phi$, and working weight $w_i$, the adjustment can be implemented by adding
 
-```{r}
-fit_gamma <- fastglm(X, y_gam, family=Gamma("log"), firth=TRUE,
-                    tol=1e-10)
-fastglm_diagnostics(fit_gamma)
-```
+$$
+\phi\,\xi_i = \frac{\phi\, h_i}{2 w_i} \, \frac{d^2\mu_i / d\eta_i^2}{d\mu_i / d\eta_i}
+$$
 
-The standardized coefficient diagnostic divides each adjusted score by the square root of its expected information and reports the largest absolute value. This accounts for the units of the predictors when assessing how far the equations remain from zero. The dispersion diagnostic applies the same scaling to the dispersion equation. Both quantities should be close to zero at a numerical solution; they are numerical diagnostics rather than hypothesis-test statistics. Families with fixed dispersion, including binomial and Poisson models, have no dispersion equation to check.
+to the working response of iteratively reweighted least squares (Kosmidis et al., 2020). It has two factors with a direct interpretation. The first is proportional to the leverage and the dispersion, so that the adjustment is largest for influential observations and for responses with much random variation. The second depends on the curvature of the inverse link function. It is zero for a linear model with the identity link, whose estimates are already unbiased.
 
-Highly skewed Gamma responses can produce an initial coefficient step that overshoots the solution. For the Gamma log link, the fitting procedure holds the current dispersion fixed and reduces such a step until the coefficient objective decreases sufficiently. The final adjusted scores are then checked, so a small step caused by repeated halving does not by itself establish convergence. `convergence.reason` distinguishes a successful fit from an exhausted iteration limit or an unsuccessful step search. An unsuccessful fit requires examination before its coefficients or uncertainty summaries are used.
+The standard errors are the square roots of the diagonal elements of $\phi\,(X^\top W X)^{-1}$, evaluated at the bias-reduced estimates. The dispersion $\phi$ is one for binomial, Poisson, and negative binomial models. For Gaussian and inverse Gaussian models it is estimated by the deviance divided by the residual degrees of freedom, and for Gamma models by an adjusted likelihood equation. The standard errors do not contain a separate correction for small samples.
 
-Binomial probit and complementary log-log regressions can also produce excessively large coefficient updates. These links transform a linear predictor into a probability, and a large update can move probabilities so close to zero or one that subsequent calculations become unstable. For these two links, an update is reduced when it would change any fitted linear predictor with positive weight by more than one unit. This changes the numerical path while preserving the adjusted equations. A reduced update alone cannot establish convergence.
-
-The housing data provide an example with grouped binary outcomes. Each row represents a number of respondents in one satisfaction category. The first response column counts respondents reporting low satisfaction, and the second counts all other respondents in that row. Combining rows with the same predictors gives the same grouped-binomial model.
+The following table compares the coefficient of `x1` in small simulated data sets. The last column contains the largest difference between any coefficient from *fastglm* and that from *brglm2* with `type = "AS_mean"`, which solves the same equations.
 
 ```{r}
-housing <- MASS::housing
-housing_design <- model.matrix(~Infl+Type+Cont,housing)
-housing_response <- with(housing,cbind(Freq*(Sat=="Low"),Freq*(Sat!="Low")))
-fit_housing <- fastglm(housing_design,housing_response,
-    family=binomial("cloglog"),firth=TRUE,tol=1e-10)
-fastglm_diagnostics(fit_housing)
-```
+set.seed(1206)
+d <- data.frame(x1 = rnorm(40), x2 = rbinom(40, 1, 0.5))
+eta <- 0.3 + 0.5 * d$x1 - 0.4 * d$x2
+d$event <- rbinom(40, 1, plogis(eta))
+d$count <- rpois(40, exp(eta))
+d$amount <- rgamma(40, shape = 3, rate = 3 / exp(eta))
 
-The display reports how many scoring steps were reduced and the adjusted score at the returned estimates. Sparse, memory-mapped, and streamed fits use the current information matrix for the bias adjustment with these links; using information from an earlier iteration can cause oscillation in difficult cases. Streamed fits consequently require additional reads of the source. These numerical safeguards improve stability but do not guarantee convergence for every dataset or starting value.
-
-Accurate probability calculations are also necessary when outcomes are almost determined by the predictors. A probability can be so close to one that ordinary floating-point subtraction loses the complementary probability, even though that small quantity still affects the bias adjustment. Replacing small probabilities and derivatives separately by numerical lower bounds can therefore change the equations being solved. Probit and complementary log-log bias reduction evaluates these quantities using logarithms of probabilities and stable tail formulas. The likelihood, residuals, covariance, and score diagnostics follow the same calculations. Displayed probabilities can still round to zero or one.
-
-Post-fit likelihood and residual summaries and prediction standard errors use the same probability calculations.
-
-The following example separates the binary outcomes at zero exposure. The nuisance predictor, frequency weights, and offsets remain part of the model. The adjusted-score diagnostic assesses the numerical solution directly.
-
-```{r}
-set.seed(112101)
-separation_design <- cbind("(Intercept)"=1,
-    exposure=seq(-2,2,length.out=240),nuisance=rnorm(240,sd=.25))
-separated_fit <- fastglm(separation_design,
-    as.numeric(separation_design[,"exposure"]>0),
-    family=binomial("cloglog"),firth=TRUE,
-    weights=rep(c(0,1,2,1),60),offset=cos(seq_len(240))/8,
-    tol=1e-10,maxit=500)
-summary(separated_fit)
-fastglm_diagnostics(separated_fit)
-```
-
-Solving the adjusted equations does not make Wald intervals or hypothesis tests exact in small samples.
-
-The adjusted diagnostics are retained with supported fits, including prepared Gamma-log fits that omit their data or covariance. Ordinary scores require the original observations and predictors. An unavailable diagnostic is reported as missing rather than as a zero score.
-
-For streaming fits using `method="qr"`, convergence also depends on the change in fitted linear predictors implied by the remaining adjusted equations. This check is useful when nearly redundant predictors have large, opposite coefficients: their individual updates may remain appreciable while their combined effect changes very little. A joint score diagnostic accounts for combinations of coefficients that separate marginal score checks can miss. The following reader supplies the same Gamma observations in blocks.
-
-```{r}
-gamma_blocks <- split(seq_len(nrow(X)),ceiling(seq_len(nrow(X))/250L))
-gamma_reader <- local({
-    design <- X
-    response <- y_gam
-    blocks <- gamma_blocks
-    function(k) {
-        i <- blocks[[k]]
-        list(X=design[i,,drop=FALSE],y=response[i])
-    }
-})
-qr_gamma <- fastglm_streaming(gamma_reader,length(gamma_blocks),Gamma("log"),
-                              method="qr",firth=TRUE,tol=1e-8)
-fastglm_diagnostics(qr_gamma)
-```
-
-`remaining.predictor.step` is the largest proposed change in a fitted linear predictor among observations with positive weight. The joint score is scaled by expected information and the number of positive-weight rows; the dispersion diagnostics measure the remaining relative dispersion update and its scaled score. All checks use the reported coefficients and current information. Verification requires additional block reads, and difficult designs can require a further factorization to assess the equations accurately. These costs can matter when reading the source is slow. A failed step search or insufficient numerical precision still produces an unsuccessful fit.
-
-# Adjusted scores and penalized likelihood
-
-Mean bias reduction modifies the score equations. For logistic regression, this corresponds to adding half the log determinant of the expected information to the log likelihood. This equivalence does not extend to every family and link. `penalized.deviance` is therefore reported only for the supported canonical cases; ordinary deviance remains available for all supported families.
-
-```{r}
-f <- fastglm(X, y_bin, family=binomial(), firth=TRUE)
-c(deviance=f$deviance, penalized.deviance=f$penalized.deviance)
-```
-
-The implemented adjustment targets mean bias, which concerns the average estimation error over repeated samples. An adjustment targeting median bias and user-selected strengths of the Jeffreys penalty are outside the current interface.
-
-# Profile intervals and tests for logistic regression
-
-An interval based on a coefficient estimate plus or minus a multiple of its standard error is called a Wald interval. This calculation uses a local quadratic approximation to the likelihood, yielding an interval that is symmetric around the estimate. A profile interval instead varies the coefficient of interest and re-estimates the remaining coefficients at each value. The resulting interval can be asymmetric because it follows the shape of the fitted likelihood over a wider range.
-
-For Firth logistic regression with a logit link, `confint(..., method="profile")` uses the penalized log likelihood described above. Each constrained fit retains all columns of the original information matrix in the penalty. Dropping the tested predictor would change the penalty and therefore the comparison. A candidate coefficient value is included in the interval when twice the decrease in the maximized penalized log likelihood is below the appropriate chi-square cutoff with one degree of freedom.
-
-```{r}
-fit_profile <- fastglm(case ~ age + oc + vic + vicl + vis + dia,
-                       data=sex2, family=binomial(), firth=TRUE,
-                       tol=1e-10, maxit=200)
-profile_ci <- confint(fit_profile, parm=c("age","dia"), method="profile")
-cbind(estimate=coef(fit_profile)[rownames(profile_ci)], profile_ci)
-attr(profile_ci,"diagnostics")[,c("parameter","side","converged","lr.error")]
-```
-
-The `parm` argument selects the coefficients to profile, limiting the additional fitting work. The diagnostic column `lr.error` records the difference between the likelihood-ratio statistic at an endpoint and the target cutoff. A failed endpoint is reported as missing with a warning and a diagnostic message. These diagnostics help distinguish an interval obtained successfully from a numerical calculation that requires further examination.
-
-`fastglm_profile_test()` applies the same comparison to a specified hypothesis. With several coefficients in `parm`, it tests their hypothesized values jointly while re-estimating the remaining coefficients. The following example tests whether the coefficients for `oc` and `vic` are both zero, conditional on the other predictors:
-
-```{r}
-fastglm_profile_test(fit_profile, parm=c("oc","vic"), null=0)
-```
-
-The reference chi-square distribution has one degree of freedom for each constrained coefficient. A small p-value indicates that the constrained model fits less well relative to the unconstrained model under this reference distribution. Both the tests and profile intervals use large-sample approximations under independent binomial sampling; profiling does not make their finite-sample calibration exact. Grouped binomial counts and frequency weights are supported when the effective successes and failures are integer counts. Fractional survey or power-likelihood weights require a different inferential justification and are excluded from these procedures.
-
-Profile inference currently requires a retained dense design and response from a converged, full-rank binomial-logit Firth fit. Sparse, mapped, and streaming designs remain useful for fitting, but the profile functions do not convert them to dense form. The default `confint()` calculation remains the Wald interval, and failed profile calculations return their diagnostics without replacing the result by another interval.
-
-# Speed comparison across families
-
-The following comparison uses 10,000 observations and five predictors plus an intercept. Both functions receive the same preconstructed model matrix, so formula processing is excluded from both timings. Each fit is checked for convergence and coefficient agreement before timing. The methods retain their own starting-value procedures, and iteration counts are reported because these procedures and stopping rules affect the work required. Timings depend on the data and the computer.
-
-```{r}
-set.seed(123)
-n <- 10000;  p <- 5
-x1 <- rnorm(n);  x2 <- rnorm(n); x3 <- rnorm(n)
-x4 <- rnorm(n);  x5 <- rnorm(n)
-X <- cbind("(Intercept)"=1, x1, x2, x3, x4, x5)
-eta <- 0.5 + 0.3 * x1 - 0.2 * x2 + 0.1 * x3
-
-families <- list(
-    `binomial logit`   = list(fam = binomial("logit"),
-                              y = rbinom(n, 1, plogis(eta))),
-    `binomial probit`  = list(fam = binomial("probit"),
-                              y = rbinom(n, 1, plogis(eta))),
-    `binomial cloglog` = list(fam = binomial("cloglog"),
-                              y = rbinom(n, 1, plogis(eta))),
-    `poisson log`      = list(fam = poisson("log"),
-                              y = rpois(n, exp(eta))),
-    `Gamma log`        = list(fam = Gamma("log"),
-                              y = rgamma(n, shape = 5, rate = 5 / exp(eta))),
-    `gaussian identity`= list(fam = gaussian("identity"),
-                              y = eta + rnorm(n, 0, 0.5))
-)
-
-results <- list()
-for (nm in names(families)) {
-    fi <- families[[nm]]
-    fit_fast <- function() fastglm(X,fi$y,family=fi$fam,firth=TRUE,
-                                   tol=1e-8,maxit=100)
-    fit_reference <- function() brglm2::brglmFit(X,fi$y,family=fi$fam,
-        control=brglm2::brglmControl(type="AS_mean",epsilon=1e-8,maxit=100))
-    f <- fit_fast(); b <- fit_reference()
-    error <- max(abs(unname(coef(f))-unname(coef(b))))
-    stopifnot(f$converged,b$converged,error<1e-5)
-    mb <- microbenchmark::microbenchmark(
-        fastglm=fit_fast(),brglm2=fit_reference(),times=5L)
-    timing <- summary(mb,unit="ms")
-    ms <- setNames(timing$median,as.character(timing$expr))
-    results[[nm]] <- data.frame(family=nm,fastglm_ms=ms[["fastglm"]],
-        brglm2_ms=ms[["brglm2"]],ratio=ms[["brglm2"]]/ms[["fastglm"]],
-        fastglm_iterations=f$iter,brglm2_iterations=b$iter,
-        max_coefficient_difference=error)
+compare <- function(formula, family) {
+  ml <- fastglm(formula, data = d, family = family)
+  br <- fastglm(formula, data = d, family = family, firth = TRUE, tol = 1e-10)
+  reference <- glm(formula, data = d, family = family, method = brglm2::brglmFit,
+                   type = "AS_mean", epsilon = 1e-10, maxit = 500)
+  data.frame(Model = paste0(family$family, ", ", family$link),
+             ML = coef(ml)[["x1"]], Reduced = coef(br)[["x1"]],
+             Difference = format(max(abs(coef(br) - coef(reference))), digits = 1))
 }
-timing_table <- do.call(rbind,results)
-timing_table$max_coefficient_difference <- formatC(
-    timing_table$max_coefficient_difference,format="e",digits=2)
-knitr::kable(timing_table,row.names=FALSE,digits=3,
-    col.names=c("Family and link","fastglm (ms)","brglm2 (ms)",
-                "Time ratio","fastglm iterations","brglm2 iterations",
-                "Largest coefficient difference"))
+models <- list(
+  compare(event ~ x1 + x2, binomial("logit")), compare(event ~ x1 + x2, binomial("probit")),
+  compare(event ~ x1 + x2, binomial("cloglog")), compare(count ~ x1 + x2, poisson("log")),
+  compare(count ~ x1 + x2, poisson("sqrt")), compare(amount ~ x1 + x2, Gamma("log")),
+  compare(amount ~ x1 + x2, Gamma("inverse")), compare(amount ~ x1 + x2, gaussian("log")),
+  compare(amount ~ x1 + x2, inverse.gaussian("log")))
+knitr::kable(do.call(rbind, models), digits = 3, row.names = FALSE,
+             col.names = c("Family and link", "Maximum likelihood", "Bias reduction",
+                           "Largest difference from brglm2"))
 ```
 
-The time ratio divides the *brglm2* time by the *fastglm* time, so values above one favor *fastglm*. Gamma bias reduction requires an additional calculation for dispersion at each fitting iteration. When observations have equal prior weights, their contributions to part of this calculation are identical. Combining those contributions avoids repeating the same special-function evaluations for every observation. A numerical root search then solves the same dispersion equation with fewer evaluations. Gamma models with distinct prior weights use the same root search but cannot combine identical contributions.
+Negative binomial models are supported when the size parameter is given, as in `family = negbin(2)`. Quasi-likelihood and Tweedie families are not supported, because the adjustment is derived from a full probability model with known derivatives.
 
-# References
+Two properties of logistic regression do not extend to all of these models. With a noncanonical link, such as the probit, the adjusted equations are in general not those of a penalized likelihood, so that a profile interval cannot be based on one. In addition, the result on finite estimates cited above was proved for the logistic link. For the probit and complementary log-log links, the corresponding result of Kosmidis and Firth (2021) concerns estimates that maximize a likelihood with the Jeffreys penalty, which differ from the bias-reduced estimates.
 
-- Firth, D. (1993). Bias reduction of maximum likelihood estimates. *Biometrika*, 80(1), 27--38. <doi:10.1093/biomet/80.1.27>
+Bias reduction is also available for [ordered categories](ordinal-fastglm.html#ordinal-sparse), [unordered categories](multinom-fastglm.html), and [two-part models](semicontinuous-fastglm.html), and for GLMs fitted to sparse matrices or in [blocks of rows](large-data-fastglm.html#large-difficult).
 
-- Heinze, G. and Schemper, M. (2002). A solution to the problem of separation in logistic regression. *Statistics in Medicine*, 21(16), 2409--2419. <doi:10.1002/sim.1047>
+## Computation and checks {#firth-convergence}
 
-- Kosmidis, I. and Firth, D. (2009). Bias reduction in exponential family nonlinear models. *Biometrika*, 96(4), 793--804. <doi:10.1093/biomet/asp055>
+Each iteration is a weighted least-squares fit, as for maximum likelihood, and the leverages are obtained from the matrix decomposition of this fit. Streamed fits begin with the leverages of the preceding iteration, because one pass over the data is then enough for each iteration. If the estimates do not approach the solution quickly, as is common under separation, a second pass is used to compute the leverages at the current estimates. For the probit and complementary log-log links, an update is shortened when it would change a linear predictor by more than one unit, because fitted probabilities could otherwise become zero or one before the solution is reached. The solution itself is not affected by these choices.
 
-- Kosmidis, I. and Firth, D. (2021). Jeffreys-prior penalty, finiteness and shrinkage in binomial-response generalized linear models. *Biometrika*, 108(1), 71--82. <doi:10.1093/biomet/asaa052>
+Because the estimates solve adjusted equations, the ordinary score is not zero at the solution. `fastglm_diagnostics()` reports both scores.
 
-- Kosmidis, I. (2014). Bias in parametric estimation: reduction and useful side-effects. *WIREs Computational Statistics*, 6(3), 185--196. <doi:10.1002/wics.1296>
+```{r}
+fastglm_diagnostics(fit_br)
+```
+
+The standardized adjusted score is the largest adjusted score in units of its standard deviation, and it should be close to zero. For a model with an estimated dispersion, the dispersion score should be close to zero as well. If a fit does not converge, `convergence.reason` in the fitted object states why, and more iterations can be allowed with `maxit`. Convergence can require many updates under separation. The help page of `fastglm_diagnostics()` describes the checks for probit, complementary log-log, and streamed fits.
+
+Computing times are given in the [benchmark vignette](benchmarks-fastglm.html).
+
+## Assumptions and limitations {#firth-assumptions}
+
+* The reduction concerns the coefficients on the scale of the linear predictor. Bias depends on the scale on which a parameter is expressed (Kosmidis, 2014), so that the exponentiated coefficients, such as odds ratios, are not unbiased.
+* Predicted probabilities should be based on the [corrected intercept](#firth-prediction) when the outcome is rare.
+* Although the variance was smaller in the simulation above, a smaller bias can be accompanied by a larger variance in other models (Kosmidis, 2014). A simulation with the design of the study can show whether this is the case.
+* Separation can be caused by an error in the data or by a predictor that is a consequence of the outcome. It is therefore important to find its cause before the model is interpreted.
+* The profile intervals and tests rely on a large-sample chi-square approximation and on independent observations. They accept grouped counts and frequency weights but not fractional weights.
+* The design matrix must have full column rank for the result on finite estimates.
+
+## References
+
+Firth, D. (1993). Bias reduction of maximum likelihood estimates. *Biometrika*, 80(1), 27-38. <https://doi.org/10.1093/biomet/80.1.27>
+
+Kosmidis, I. (2014). Bias in parametric estimation: reduction and useful side-effects. *WIREs Computational Statistics*, 6(3), 185-196. <https://doi.org/10.1002/wics.1296>
+
+Kosmidis, I. and Firth, D. (2021). Jeffreys-prior penalty, finiteness and shrinkage in binomial-response generalized linear models. *Biometrika*, 108(1), 71-82. <https://doi.org/10.1093/biomet/asaa052>
+
+Kosmidis, I., Kenne Pagui, E. C. and Sartori, N. (2020). Mean and median bias reduction in generalized linear models. *Statistics and Computing*, 30(1), 43-59. <https://doi.org/10.1007/s11222-019-09860-6>
+
+Puhr, R., Heinze, G., Nold, M., Lusa, L. and Geroldinger, A. (2017). Firth's logistic regression with rare events: accurate effect estimates and predictions? *Statistics in Medicine*, 36(14), 2302-2317. <https://doi.org/10.1002/sim.7273>

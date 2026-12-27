@@ -55,9 +55,10 @@ hurdle, and zero-inflated count fitting uses ML.
   decompositions and an automatic choice, with diagnostics for
   convergence and numerical conditioning.
 
-The [package overview](vignettes/fastglm-overview.Rmd) maps these
-methods to their supported models. Dedicated guides cover [bias
-reduction](vignettes/firth-fastglm.Rmd),
+The [quick guide](vignettes/fastglm.Rmd) lists the functions for fitted
+models and the models to which they apply. Further vignettes cover
+[robust and clustered standard errors](vignettes/clustered-fastglm.Rmd),
+[bias reduction](vignettes/firth-fastglm.Rmd),
 [counts](vignettes/count-firth-fastglm.Rmd), [ordered
 outcomes](vignettes/ordinal-fastglm.Rmd), [unordered categorical
 outcomes](vignettes/multinom-fastglm.Rmd), [two-part
@@ -426,8 +427,9 @@ sandwich::vcovCL(fit_formula, cluster=group_id, type="HC1")
 with uncertainty. `fastglm_bootstrap()` provides uncertainty by
 resampling and refitting, with failed fits recorded in its output. The
 supported covariance calculations depend on the model and estimation
-method; the [overview](vignettes/fastglm-overview.Rmd) and
-model-specific vignettes describe those choices.
+method; the vignette on [robust and clustered standard
+errors](vignettes/clustered-fastglm.Rmd) and the model-specific
+vignettes describe those choices.
 
 ### Repeated outcomes with a common design
 
@@ -690,9 +692,7 @@ data.frame(method=c("fastglm", "glm"),
 iterations without convergence.
 
 Convergence status matters when comparing likelihoods or runtimes: an
-unfinished fit is not an alternative estimate of the same quality. The
-[computational stability vignette](vignettes/fastglm.Rmd) includes
-comparisons with `glm2` and `speedglm`, and `fastglm_diagnostics()`
+unfinished fit is not an alternative estimate of the same quality. The [stability vignette](vignettes/stability-fastglm.Rmd) includes comparisons with `glm.fit()` and *glm2*, and `fastglm_diagnostics()`
 reports convergence, the chosen solver, aliased coefficients, and
 numerical diagnostics for a fitted model.
 

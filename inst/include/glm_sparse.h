@@ -43,6 +43,7 @@ protected:
     double log_det_XtWX_;
     Eigen::MatrixXd A_prev;
     bool A_prev_available;
+    Eigen::SparseMatrix<double, Eigen::RowMajor> X_by_row;   // for the leverages
     fglm::GammaWeightGroups dispersion_weight_groups;
     bool constant_weights;
     bool factor_ready;
@@ -51,6 +52,9 @@ protected:
     double gamma_step_phi = 1;
     bool gamma_step_failed = false;
     bool gamma_initial_consistent = false;
+    // The initial linear predictor is offset + X * start, so the deviance at
+    // the start can be compared with that of the first update.
+    bool start_consistent = false;
     bool firth_step_failed = false;
     bool firth_step_limited = false;
     bool firth_step_halved_ = false;   // a step of the current iteration was halved
@@ -307,7 +311,8 @@ protected:
             }
             update_dev_resids_dont_update_old();
         }
-        if (!firth_skip && (dev - devold) / (0.1 + std::abs(dev)) >= tol && iterr > 0) {
+        if (!firth_skip && (dev - devold) / (0.1 + std::abs(dev)) >= tol &&
+            (iterr > 0 || (start_consistent && conv_rule != 0))) {
             int itrr = 0;
             // As in the dense solver (glm.h): rule 0 (fastglm 0.1.4) halves
             // until the deviance falls by more than tol; the decrement rules
@@ -440,7 +445,7 @@ protected:
     }
 
     // ------------------------------------------------------------------
-    // Firth helpers (sparse path uses lagged leverages from A_prev)
+    // Firth helpers (A_prev is the inverse information at the current weights)
     // ------------------------------------------------------------------
     void compute_d2mu_sparse(Eigen::ArrayXd &d2mu)
     {
@@ -475,18 +480,27 @@ protected:
                                          &dispersion_weight_groups);
     }
 
-    void compute_leverages_lagged(Eigen::VectorXd &h_out)
+    void compute_leverages(Eigen::VectorXd &h_out)
     {
+        // h_i = w_i^2 x_i' A x_i from the nonzero entries of row i, so the
+        // cost is the sum of the squared numbers of nonzeros per row. The
+        // copy by rows is made once per fit.
         h_out.resize(nobs);
-        int chunk = fglm::default_chunk_rows();
-        for (Eigen::Index r = 0; r < nobs; r += chunk) {
-            Eigen::Index k = std::min<Eigen::Index>(chunk, nobs - r);
-            Eigen::MatrixXd X_k = X.middleRows(r, k);
-            Eigen::MatrixXd XA_k = X_k * A_prev;
-            h_out.segment(r, k) =
-                ((XA_k.array() * X_k.array()).rowwise().sum()
-                 * w.segment(r, k).array().square()).matrix();
-        }
+        if (X_by_row.rows() != nobs) { X_by_row = X; X_by_row.makeCompressed(); }
+        const int *start = X_by_row.outerIndexPtr(), *col = X_by_row.innerIndexPtr();
+        const double *value = X_by_row.valuePtr();
+        fglm_par::parallel_blocks(nobs, fglm::default_chunk_rows(), [&](Eigen::Index r, Eigen::Index k) {
+            for (Eigen::Index i = r; i < r + k; ++i) {
+                double q = 0;
+                for (int a = start[i]; a < start[i + 1]; ++a) {
+                    const double* Aj = A_prev.data() + static_cast<std::ptrdiff_t>(col[a]) * nvars;
+                    double cross = 0;
+                    for (int b = start[i]; b < a; ++b) cross += Aj[col[b]] * value[b];
+                    q += value[a] * (2 * cross + Aj[col[a]] * value[a]);
+                }
+                h_out[i] = q * w[i] * w[i];
+            }
+        });
     }
 
     void compute_log_det_XtWX_sparse()
@@ -519,8 +533,10 @@ protected:
         if (!reuse_factor)
             form_XtWX(w2);
 
-        if ((fam_code == fglm::FAM_GAMMA_LOG && !A_prev_available) ||
-            fglm::bounded_firth_predictors(fam_code)) {
+        // Factorize before computing the leverages, so that they belong to the
+        // current weights. With those of the preceding iteration, a logistic
+        // fit does not converge when a group has no events.
+        if (!reuse_factor && fam_code != fglm::FAM_GAUSSIAN_IDENTITY) {
             factorize_information(XtWX);
             factor_ready = true; reuse_factor = true;
             compute_log_det_XtWX_sparse(); update_A_prev_sparse();
@@ -540,7 +556,7 @@ protected:
             if (constant_weights && constant_leverages.size() == nobs)
                 h_lev = constant_leverages;
             else {
-                compute_leverages_lagged(h_lev);
+                compute_leverages(h_lev);
                 if (constant_weights) constant_leverages = h_lev;
             }
             if (fam_code == fglm::FAM_GAMMA_LOG && gamma_adjustment.size() == 0)
@@ -639,6 +655,18 @@ public:
         factor_ready(false), pattern_analyzed(false), Xtwz(X_.cols())
     {}
 
+    bool predictor_matches_start() const
+    {
+        // Without user-supplied starting coefficients the predictor comes from
+        // the starting means, and the first row almost always settles it.
+        const double scale = 1 + std::abs(eta[0]);
+        const double first = X.row(0).dot(beta) + offset[0];
+        if (!(std::abs(first - eta[0]) <= 1e-10 * scale)) return false;
+        const Eigen::VectorXd mapped = X * beta + offset;
+        return (mapped - eta).cwiseAbs().maxCoeff() <=
+            1e-10 * (1 + eta.cwiseAbs().maxCoeff());
+    }
+
     void init_parms(const Eigen::Map<Eigen::VectorXd> &start_,
                     const Eigen::Map<Eigen::VectorXd> &mu_,
                     const Eigen::Map<Eigen::VectorXd> &eta_) override
@@ -652,6 +680,7 @@ public:
                 16*std::numeric_limits<double>::epsilon()*(1+eta.cwiseAbs().maxCoeff());
         }
         update_dev_resids();
+        start_consistent = !firth_ && nobs > 0 && predictor_matches_start();
         rank = nvars;
     }
 
@@ -681,7 +710,7 @@ public:
             if (!inference) { update_var_mu(); update_mu_eta(); update_w(); }
             Eigen::VectorXd h;
             if (constant_leverages.size() == nobs) h = constant_leverages;
-            else { update_A_prev_sparse(); compute_leverages_lagged(h); }
+            else { update_A_prev_sparse(); compute_leverages(h); }
             Eigen::ArrayXd d2mu(nobs); compute_d2mu_sparse(d2mu);
             Eigen::VectorXd contribution = Eigen::VectorXd::Zero(nobs);
             if(fglm::bounded_firth_predictors(fam_code))

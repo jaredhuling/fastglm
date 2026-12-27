@@ -163,3 +163,101 @@ test_that("covariance = 'previous' follows glm.fit and leaves estimates unchange
     expect_equal(unname(fastglm(x, y, poisson())$se), unname(fe$se))
     expect_error(fastglm(x, y, poisson(), covariance = "other"))
 })
+
+test_that("an offset that invalidates the intercept-only start does not stop the fit", {
+    set.seed(3); x <- cbind(1, rnorm(100)); off <- rnorm(100, 0, 0.1)
+    y <- rgamma(100, 2, rate = 2 / 6)
+    expect_lt(min(1 / mean(y) + off), 0)
+    reference <- fastglmPure(x, y, Gamma("inverse"), offset = off, start = c(1 / mean(y) - min(off), 0))
+    for (method in c(0L, 2L)) {
+        fit <- fastglmPure(x, y, Gamma("inverse"), offset = off, method = method)
+        expect_true(fit$converged)
+        expect_equal(unname(fit$coefficients), unname(reference$coefficients), tolerance = 1e-6)
+    }
+    sparse <- fastglm(as(x, "dgCMatrix"), y, Gamma("inverse"), offset = off, method = 2L)
+    expect_equal(unname(coef(sparse)), unname(reference$coefficients), tolerance = 1e-6)
+    count <- rpois(100, 1)
+    fit <- fastglm(x, count, poisson("identity"), offset = off - mean(count))
+    expect_true(all(fitted(fit) > 0))
+    expect_no_warning(fit <- fastglm(x, y, Gamma("inverse"), offset = off))
+    expect_gt(fit$null.deviance, deviance(fit))
+})
+
+test_that("diagnostics name infinite estimates of a GLM and no finite ones", {
+    set.seed(3307)
+    n <- 240L
+    x <- rnorm(n)
+    rare <- rep(0:1, c(230L, 10L))
+    d <- data.frame(x, rare, y = ifelse(rare == 1, 1L, rbinom(n, 1L, plogis(x))),
+                    count = ifelse(rare == 1, 0L, rpois(n, 3)))
+    for (link in c("logit", "probit", "cloglog")) {
+        family <- binomial(link)
+        separated <- suppressWarnings(fastglm(y ~ x + rare, data = d, family = family))
+        expect_identical(fastglm_diagnostics(separated)$infinite.estimates, "rare")
+        finite <- fastglm(y ~ x, data = d, family = family)
+        expect_identical(fastglm_diagnostics(finite)$infinite.estimates, character())
+    }
+    counts <- suppressWarnings(fastglm(count ~ x + rare, data = d, family = poisson()))
+    expect_identical(fastglm_diagnostics(counts)$infinite.estimates, "rare")
+    reduced <- fastglm(y ~ x + rare, data = d, family = binomial(), firth = TRUE)
+    expect_identical(fastglm_diagnostics(reduced)$infinite.estimates, character())
+    chunk <- function(k) list(X = cbind(1, x, rare)[seq(k, n, 2L), ], y = d$y[seq(k, n, 2L)])
+    streamed <- suppressWarnings(fastglm_streaming(chunk, 2L, family = binomial()))
+    expect_length(fastglm_diagnostics(streamed)$infinite.estimates, 1L)
+})
+
+test_that("the first update from a supplied start does not increase the deviance", {
+    set.seed(9101); n <- 200
+    x <- cbind(1, rnorm(n, 25, 5), rnorm(n, 130, 30), rbinom(n, 1, 0.4))
+    eta <- drop(x %*% c(1, -0.02, -0.01, 0.5))
+    for (link in c("logit", "probit", "cloglog")) {
+        fam <- binomial(link)
+        y <- rbinom(n, 1, fam$linkinv(eta))
+        ref <- suppressWarnings(fastglm(x, y, family = fam))
+        expect_true(ref$converged)
+        for (shift in c(-3, -2, 2, 3)) {
+            start <- coef(ref) + c(shift, 0, 0, 0)
+            dense <- fastglm(x, y, family = fam, start = start)
+            sparse <- fastglm(as(x, "CsparseMatrix"), y, family = fam, start = start, method = 2)
+            expect_true(dense$converged)
+            expect_true(sparse$converged)
+            expect_equal(dense$deviance, ref$deviance, tolerance = 1e-7)
+            expect_equal(unname(coef(dense)), unname(coef(ref)), tolerance = 1e-3)
+            expect_equal(sparse$deviance, ref$deviance, tolerance = 1e-7)
+            expect_equal(unname(coef(sparse)), unname(coef(ref)), tolerance = 1e-3)
+        }
+    }
+})
+
+test_that("profile limits are found for the intercept and uncentered predictors", {
+    for (s in 1:8) {
+        set.seed(7000 + s); n <- 150
+        d <- data.frame(a = rnorm(n, 25, 5), w = rnorm(n, 130, 30), g = factor(sample(3, n, TRUE)))
+        d$y <- rbinom(n, 1, plogis(0.3 - 0.02 * d$a - 0.01 * d$w + 0.8 * (d$g == 2)))
+        fit <- fastglm(y ~ a + w + g, data = d, family = binomial())
+        ci <- expect_silent(confint(fit, method = "profile"))
+        expect_false(anyNA(ci))
+        # Each limit gives a likelihood-ratio statistic equal to the cutoff.
+        X <- model.matrix(fit)
+        for (j in 1:3) for (side in 1:2) {
+            restricted <- glm.fit(X[, -j], d$y, family = binomial(), offset = X[, j] * ci[j, side])
+            expect_equal(restricted$deviance - fit$deviance, qchisq(0.95, 1), tolerance = 1e-4)
+        }
+    }
+})
+
+test_that("sparse and big.matrix designs use a supported solver by default", {
+    set.seed(311); x <- cbind(1, matrix(rnorm(400), 200)); y <- rbinom(200, 1, 0.4)
+    ref <- fastglm(x, y, family = binomial())
+    expect_identical(ref$solver, "qr")
+    xs <- as(x, "CsparseMatrix")
+    fit <- fastglm(xs, y, family = binomial())
+    expect_identical(fit$solver, "llt")
+    expect_equal(unname(coef(fit)), unname(coef(ref)), tolerance = 1e-7)
+    expect_equal(unname(fastglmPure(xs, y, family = binomial())$coefficients),
+                 unname(coef(ref)), tolerance = 1e-6)
+    expect_error(fastglm(xs, y, family = binomial(), method = 0), "LLT")
+    skip_if_not_installed("bigmemory")
+    fit <- fastglm(bigmemory::as.big.matrix(x), y, family = binomial())
+    expect_equal(unname(coef(fit)), unname(coef(ref)), tolerance = 1e-7)
+})

@@ -1,0 +1,278 @@
+---
+title: "Robust and clustered standard errors"
+author: "Jared Huling"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Robust and clustered standard errors}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", message = FALSE)
+if (!requireNamespace("survival", quietly = TRUE))
+  knitr::knit_exit("The examples of this vignette require the package survival.")
+two <- function(x) sprintf("%.2f", x)
+```
+
+The standard errors that a regression model reports by default rely on two assumptions: the observations are independent, and their variance has the form that the model specifies. Both can fail while the estimates themselves remain useful. Repeated measurements of one patient are usually similar, as are patients of the same clinic, and counts often vary more than a Poisson model allows. The default standard errors are then often too small, so that confidence intervals are too narrow and p-values too small. This vignette explains how robust and clustered standard errors are computed, how they are used in tests, confidence intervals, and averages, and how many clusters they require.
+
+**Method:** [data](#cl-data) · [calculation in a simple case](#cl-simple) · [general formula](#cl-formula)
+
+**Analysis:** [regression model](#cl-model) · [tests](#cl-tests) · [average rates](#cl-average)
+
+**Choices:** [coverage](#cl-coverage) · [definition of the clusters](#cl-level) · [few clusters](#cl-few) · [types of correction](#cl-types)
+
+**Reference:** [other models](#cl-other) · [assumptions](#cl-assumptions) · [functions](#cl-functions)
+
+## A trial with repeated infections {#cl-data}
+
+The `cgd` data in the *survival* package come from a placebo-controlled trial of interferon in patients with chronic granulomatous disease, an inherited disorder that leads to recurrent serious infections. The 128 patients were followed for between three and fourteen months. A new row begins after each infection, so a patient with several infections has several rows.
+
+```{r}
+library(fastglm)
+cgd <- transform(survival::cgd, years = (tstop - tstart) / 365.25,
+                 treat = factor(treat, labels = c("placebo", "interferon")))
+subset(cgd, id == 1, c(id, treat, age, tstart, tstop, years, status))
+```
+
+The variable `status` equals one if the row ends with an infection. This patient had two infections, after 219 and 373 days, and was then observed until day 414 without another one. The infections are not spread evenly among the patients.
+
+```{r}
+patients <- aggregate(cbind(infections = status, years) ~ id + treat, data = cgd, FUN = sum)
+xtabs(~ treat + infections, data = patients)
+```
+
+Most patients had no infection, while a few had three or more. Such patients may be more susceptible for reasons that were not recorded, and their rows are then related.
+
+## Calculation in a simple case {#cl-simple}
+
+We first compare the infection rates of the two groups without other predictors. The estimated rate of a group is the number of infections divided by the years of follow-up.
+
+```{r}
+groups <- aggregate(cbind(infections, years) ~ treat, data = patients, FUN = sum)
+groups <- transform(groups, rate = infections / years)
+groups
+```
+
+If infections occur independently at a constant rate, their number has a Poisson distribution, whose variance equals its mean. The variance of the logarithm of the estimated rate is then approximately one divided by the number of infections. With 56 and 20 infections, the standard error of the log rate ratio is $\sqrt{1/56+1/20}=0.26$.
+
+This calculation regards the 56 infections in the placebo group as 56 independent events. If they came from a few highly susceptible patients, another trial with other patients could give a quite different number. A clustered standard error measures how much the patients differ. For patient $i$ with $y_i$ infections in $t_i$ years, the difference between the observed and the expected number is $y_i-\hat\lambda t_i$, where $\hat\lambda$ is the rate of the group. The variance of the log rate is estimated by
+$$
+\frac{\sum_i (y_i-\hat\lambda t_i)^2}{\left(\sum_i y_i\right)^2}.
+$$
+If the squared differences are on average as large as the expected counts, the numerator is close to the number of infections and the formula agrees with the first one. It is larger if some patients have many more infections than expected.
+
+```{r}
+expected <- patients$years * groups$rate[patients$treat]
+squares <- tapply((patients$infections - expected)^2, patients$treat, sum)
+by_hand <- c(poisson = sqrt(sum(1 / groups$infections)),
+             clustered = sqrt(sum(squares / groups$infections^2)))
+squares
+round(by_hand, 3)
+```
+
+In the placebo group, the sum of the squared differences is `r round(squares[["placebo"]])` instead of about 56, so the number of infections varies between patients more than the Poisson distribution predicts. The standard error of the log rate ratio increases from `r two(by_hand[["poisson"]])` to `r two(by_hand[["clustered"]])`. The function `fastglm_vcov()` computes the same quantities from a fitted model. The argument `cluster` identifies the rows that belong together.
+
+```{r}
+simple <- fastglm(status ~ treat + offset(log(years)), data = cgd, family = poisson())
+V_simple <- fastglm_vcov(simple, type = "HC0", cluster = cgd$id, cadjust = FALSE)
+round(sqrt(c(poisson = vcov(simple)[2, 2], clustered = V_simple[2, 2])), 3)
+```
+
+The arguments `type` and `cadjust` omit small corrections that are normally included and are described [below](#cl-types).
+
+## General formula {#cl-formula}
+
+In a generalized linear model with a canonical link, such as the Poisson model with a log link, the estimate $\hat\beta$ solves $\sum_i x_i(y_i-\hat\mu_i)=0$, where $x_i$ contains the predictors of row $i$ and $\hat\mu_i$ is the fitted mean. The contribution of a cluster $g$ to this equation is $s_g=\sum_{i\in g}x_i(y_i-\hat\mu_i)$, and the covariance of the estimates is estimated by
+$$
+A^{-1}\left(\sum_g s_g s_g^\top\right)A^{-1},\qquad A=\sum_i w_i x_i x_i^\top .
+$$
+Here $w_i$ is the variance of $y_i$ under the model, equal to $\hat\mu_i$ for Poisson models. The matrix $A^{-1}$ is the usual covariance. The matrix in the middle measures the variability of the contributions from the data. Related rows are added before the products are formed, so a relation between them is taken into account without a model for it. For other links, the contributions include a further weight. If each row is its own cluster, the result is called a robust, or heteroskedasticity-consistent, covariance. It allows for an incorrect variance but requires independent rows.
+
+## Regression model with clustered standard errors {#cl-model}
+
+We now adjust for age, the pattern of inheritance (`inherit`), and the category of the hospital (`hos.cat`). The offset $\log t_i$ accounts for the length of follow-up, so that exponentiated coefficients are ratios of rates.
+
+```{r}
+fit <- fastglm(status ~ treat + age + inherit + hos.cat + offset(log(years)),
+               data = cgd, family = poisson())
+V <- fastglm_vcov(fit, cluster = cgd$id)
+round(cbind(default = sqrt(diag(vcov(fit))), clustered = sqrt(diag(V))), 3)
+```
+
+The clustered standard errors are larger for each coefficient, by `r round(100 * (sqrt(V[2, 2] / vcov(fit)[2, 2]) - 1))`% for the treatment. The estimates do not change. The matrix is used in further calculations through the argument `vcov.`.
+
+```{r}
+summary(fit, vcov. = V)
+```
+
+```{r}
+interval <- function(...) exp(c(ratio = coef(fit)[["treatinterferon"]],
+                                confint(fit, parm = "treatinterferon", ...)[1, ]))
+round(rbind(default = interval(), clustered = interval(vcov. = V)), 2)
+```
+
+```{r, include = FALSE}
+ci <- interval(vcov. = V)
+```
+
+For patients who are alike in the other variables, the infection rate with interferon is estimated to be `r two(ci[[1]])` times the rate with placebo (95% confidence interval `r two(ci[[2]])` to `r two(ci[[3]])`). The conclusion is the same as with the default interval, but the uncertainty about the size of the effect is greater.
+
+## Tests of several coefficients {#cl-tests}
+
+The hospital category has three coefficients. The hypothesis that it is unrelated to the infection rate states that all three are zero, and `fastglm_wald_test()` tests them jointly.
+
+```{r}
+hospital <- fastglm_wald_test(fit, terms = "hos.cat", vcov. = V)
+hospital
+```
+
+There is little evidence that the rate differs between the categories (p = `r two(hospital$p.value)`). The coefficients compare each category with the first one. Other comparisons are given by the weights of the coefficients, called contrasts. The next call compares the two European categories.
+
+```{r}
+europe <- fastglm_wald_test(fit, vcov. = V,
+                            contrast = c("hos.catEurope:other" = 1,
+                                         "hos.catEurope:Amsterdam" = -1))
+as.data.frame(europe)[, c("statistic", "df", "p.value")]
+```
+
+Likelihood-ratio tests, which `anova()` and `drop1()` carry out, do not use the clustered covariance. They compare the likelihoods of two models, and these likelihoods assume independent rows. With related rows, Wald tests with a clustered covariance are therefore preferable.
+
+## Average rates and their difference {#cl-average}
+
+A rate ratio of one third means something different for a patient with three infections per year than for a patient with one infection in ten years, so it is useful to report rates as well. The function `fastglm_average()` predicts the outcome for each row of a data set and averages the predictions. Here each patient appears once with one year of follow-up.
+
+```{r}
+one_year <- transform(cgd[!duplicated(cgd$id), ], years = 1)
+placebo <- transform(one_year, treat = factor("placebo", levels = levels(treat)))
+interferon <- transform(one_year, treat = factor("interferon", levels = levels(treat)))
+to_interferon <- function(x) {
+  x[, "treatinterferon"] <- 1
+  x
+}
+rates <- rbind(
+  placebo = fastglm_average(fit, newdata = placebo, vcov. = V),
+  interferon = fastglm_average(fit, newdata = interferon, vcov. = V),
+  difference = fastglm_average(fit, newdata = placebo, contrast = to_interferon, vcov. = V))
+round(rates, 2)
+```
+
+The model predicts `r two(rates["placebo", 1])` infections per patient and year if all patients receive placebo and `r two(rates["interferon", 1])` if all receive interferon. The difference is `r two(-rates["difference", 1])` infections (95% confidence interval `r two(-rates["difference", 4])` to `r two(-rates["difference", 3])`). The function given in `contrast` changes the treatment column of the design matrix, so the last row accounts for the correlation between the two averages.
+
+## Coverage of the confidence intervals {#cl-coverage}
+
+A simulation shows the consequences of ignoring differences between patients. Each data set has 128 patients in two groups with a true rate ratio of $\exp(-1)$. In the first setting, all patients of a group have the same rate. In the second, the rate of each patient is multiplied by a random factor with mean one and variance one. For simplicity, each patient has a single row with the total number of infections. The estimates are the same as with several rows, and a robust covariance then has the role of the clustered one.
+
+```{r}
+covered <- function(seed, variance) {
+  set.seed(seed)
+  x <- rep(0:1, each = 64)
+  years <- runif(128, 0.5, 1.1)
+  multiplier <- if (variance > 0) rgamma(128, 1 / variance, 1 / variance) else 1
+  y <- rpois(128, years * multiplier * exp(0.1 - x))
+  fit <- fastglm(cbind(1, x), y, family = poisson(), offset = log(years))
+  se <- sqrt(c(vcov(fit)[2, 2], fastglm_vcov(fit, type = "HC1")[2, 2]))
+  abs(coef(fit)[2] + 1) < qnorm(0.975) * se
+}
+coverage <- sapply(c(0, 1), function(v) rowMeans(sapply(91000 + 1:1000, covered, variance = v)))
+dimnames(coverage) <- list(interval = c("default", "robust"), rates = c("equal", "varying"))
+round(coverage, 3)
+```
+
+If the rates are equal, both intervals contain the true value in about 95% of the data sets. If they vary between patients, the coverage of the default interval is `r round(100 * coverage[1, 2])`%, while that of the robust interval remains close to 95%.
+
+## Definition of the clusters {#cl-level}
+
+The clusters should be the largest units within which observations may be related in a way that affects the comparison of interest. For an effect of treatment, this is usually the unit to which the treatment was assigned. In the infection trial, treatments were assigned to patients, so we use patients. If whole clinics had been assigned to treatment or control, the clinics would be the clusters, even if each patient had only one row.
+
+Larger clusters protect against more forms of dependence, but there are fewer of them, and the covariance is then estimated less precisely. The present trial has 13 hospitals.
+
+```{r}
+V_hospital <- fastglm_vcov(fit, cluster = cgd$center)
+round(sqrt(c(patient = V[2, 2], hospital = V_hospital[2, 2])), 3)
+```
+
+With hospitals as clusters, the standard error of the treatment effect is only `r two(sqrt(V_hospital[2, 2]))`. This should not be read as a more precise estimate. With 13 hospitals of very different sizes, the estimated standard error is itself highly variable and tends to be too small.
+
+## Studies with few clusters {#cl-few}
+
+With few clusters, clustered confidence intervals tend to be too narrow, for two reasons. The residuals are smaller than the errors because the model has been fitted to the same clusters, and the covariance is itself estimated from few contributions. The first problem is reduced by `type = "HC3"`. If $\hat\beta_{(g)}$ denotes the estimate without cluster $g$, this covariance is
+$$
+\sum_g\left(\hat\beta_{(g)}-\hat\beta\right)\left(\hat\beta_{(g)}-\hat\beta\right)^\top .
+$$
+A cluster that strongly affects the fit thus contributes its full influence. The model is not fitted again for each cluster. The change is approximated by a single step of the fitting algorithm, which is exact for linear models. The second problem is addressed by replacing the normal distribution with a *t* distribution, whose degrees of freedom depend on the number of clusters.
+
+The next simulation compares these choices. Half of the clinics are assigned to treatment, each clinic has 20 patients, and the rates vary between clinics with a standard deviation of 0.5 on the log scale. The degrees of freedom are the number of clinics minus two, because two groups of clinics are compared. If both treatments occur within each cluster, the number of clusters minus one is commonly used.
+
+```{r}
+covered_clinics <- function(seed, clinics) {
+  set.seed(seed)
+  clinic <- rep(seq_len(clinics), each = 20)
+  treated <- clinic %% 2
+  effect <- rnorm(clinics, sd = 0.5)
+  y <- rpois(length(clinic), exp(-0.4 * treated + effect[clinic]))
+  fit <- fastglm(cbind(1, treated), y, family = poisson())
+  se <- sqrt(c(vcov(fit)[2, 2],
+               fastglm_vcov(fit, type = "HC1", cluster = clinic)[2, 2],
+               fastglm_vcov(fit, type = "HC3", cluster = clinic)[2, 2]))
+  normal <- qnorm(0.975)
+  t <- qt(0.975, df = clinics - 2)
+  abs(coef(fit)[2] + 0.4) < c(normal, normal, t, t) * se[c(1, 2, 2, 3)]
+}
+clinics <- c(6, 10, 20, 40, 80)
+few <- sapply(clinics, function(g) rowMeans(sapply(62000 + 1:2000, covered_clinics, clinics = g)))
+dimnames(few) <- list(interval = c("default", "HC1, normal", "HC1, t", "HC3, t"),
+                      clinics = clinics)
+round(few, 3)
+```
+
+The default interval contains the true value in no more than `r ceiling(100 * max(few[1, ]))`% of the data sets, and its coverage does not improve with the number of clinics. The interval based on HC1 and the normal distribution has a coverage of `r round(100 * few[2, 2])`% with 10 clinics and approaches 95% as their number increases. The *t* distribution removes much of the remaining error. With HC3 and the *t* distribution, the coverage is `r round(100 * min(few[4, ]))`% or higher for each number of clinics, and with six clinics it is `r round(100 * few[4, 1])`%, so the interval is then somewhat wider than necessary.
+
+With fewer than about 40 clusters, we recommend HC3 with the *t* distribution. Summaries and tests in *fastglm* use the normal distribution for Poisson and logistic models, so the interval requires a short calculation. We illustrate it for the treatment effect in the trial, although its 128 patients are enough for the choice to make little difference.
+
+```{r}
+V_hc3 <- fastglm_vcov(fit, type = "HC3", cluster = cgd$id)
+estimate <- coef(fit)[["treatinterferon"]]
+se <- sqrt(V_hc3["treatinterferon", "treatinterferon"])
+round(exp(estimate + c(-1, 1) * qt(0.975, df = 128 - 2) * se), 2)
+```
+
+HC3 requires that each coefficient can be estimated without any one of the clusters. It would not be available with the hospitals as clusters here, because two of the hospital categories consist of a single hospital.
+
+These recommendations assume clusters of similar size with both treatments well represented. The approximation can be considerably worse if the clusters differ greatly in size or if only a few of them are treated. In such studies, a mixed model, which describes the differences between clusters explicitly, may be a better choice.
+
+## Types of correction {#cl-types}
+
+Residuals tend to be smaller than the errors they estimate because the model has been fitted to the same data. The argument `type` selects a correction for this, and the choice matters mainly in small samples.
+
+| `type` | Correction | Rows independent | Clusters |
+|:--|:--|:-:|:-:|
+| `"HC0"` | none | yes | yes |
+| `"HC1"` | factor for the number of coefficients | yes | default |
+| `"HC2"` | adjustment for the leverage | yes | no |
+| `"HC3"` | stronger adjustment, based on leaving out each row or cluster | default | yes |
+
+The defaults in the table refer to generalized linear models. The leverage measures how strongly an observation affects its own fitted value. For clusters, the covariance is also multiplied by $G/(G-1)$, where $G$ is the number of clusters, unless `cadjust = FALSE`. The formula given above for HC3 includes this factor.
+
+## Other models {#cl-other}
+
+The function `fastglm_vcov()` also applies to the models for [counts](count-firth-fastglm.html), [nonnegative amounts](semicontinuous-fastglm.html), [ordered](ordinal-fastglm.html) and [unordered categories](multinom-fastglm.html), with `type = "HC0"` as the default and `"HC1"` as the alternative. For [data read in blocks](large-data-fastglm.html), `cluster` is a function that returns the identifiers of each block, and HC3 with clusters is not available. Robust covariances are not available for generalized linear models fitted with [bias reduction](firth-fastglm.html).
+
+## Assumptions {#cl-assumptions}
+
+* The model for the mean is adequate. Clustered standard errors do not correct a model that omits an important predictor or has an unsuitable link.
+* Different clusters are independent. Observations within a cluster may be related in any way.
+* The number of clusters is large. With few clusters, HC3 and the *t* distribution improve the approximation if the clusters are of similar size.
+* Values that are missing, or follow-up that ends early, for reasons related to the outcome can bias the estimates themselves, which no standard error corrects.
+
+## Functions {#cl-functions}
+
+| Purpose | Function |
+|:--|:--|
+| Robust and clustered covariance | `fastglm_vcov()` |
+| Coefficients, tests, and confidence intervals | `summary(vcov. = )`, `confint(vcov. = )` |
+| Joint tests and contrasts | `fastglm_wald_test(vcov. = )` |
+| Average predictions and differences | `fastglm_average(vcov. = )` |
+| Average change per unit of a predictor | `fastglm_marginal_effects(vcov. = )` |
+| Resampling of whole clusters | `fastglm_bootstrap(type = "cluster")` |

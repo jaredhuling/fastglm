@@ -142,6 +142,7 @@ print.fastglm_diagnostics <- function(x,digits=max(3L,getOption("digits")-3L),..
     .fastglm_print_field("Threads",x$threads)
     .fastglm_print_field("Aliased coefficients",x$aliased)
     .fastglm_print_field("Boundary flag",if(isTRUE(x$boundary)) "yes" else "no")
+    if(length(x$infinite.estimates)) .fastglm_print_field("Infinite estimates (separation)",x$infinite.estimates)
     if(isTRUE(x$theta.boundary)) .fastglm_print_field("Negative-binomial size boundary","yes")
     .fastglm_print_field("Collapsed categories",x$collapsed.categories)
     labels <- c(raw.score.maximum=if(identical(x$score.type,"mean-bias-reduced"))
@@ -381,6 +382,7 @@ print.summary.fastglm <- function(x,digits=max(3L,getOption("digits")-3L),
     .fastglm_print_coefficients(x$coefficients,digits=digits,...)
     if(any(x$aliased)) .fastglm_print_field("Aliased coefficients",names(x$aliased)[x$aliased])
     cat("\n")
+    if(!is.null(x$covariance.type)) .fastglm_print_field("Standard errors",x$covariance.type)
     .fastglm_print_table(data.frame(Dispersion=x$dispersion,`Null deviance`=x$null.deviance,
         `Null df`=x$df.null,Deviance=x$deviance,`Residual df`=x$df.residual,AIC=x$aic,check.names=FALSE),digits)
     if(isTRUE(is.finite(x$theta))) .fastglm_print_table(data.frame(Theta=x$theta,`Std. Error`=x$SE.theta,check.names=FALSE),max(digits,4L))

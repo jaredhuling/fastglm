@@ -11,14 +11,16 @@ vignette: >
 ```{r setup, include = FALSE}
 has_pkgs <- all(vapply(c("ggplot2", "DBI", "RSQLite"), requireNamespace, logical(1),
                        quietly = TRUE))
-knitr::opts_chunk$set(collapse = TRUE, comment = "#>", message = FALSE, eval = has_pkgs)
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", message = FALSE)
+if (!has_pkgs)
+  knitr::knit_exit("The examples of this vignette require the packages ggplot2, DBI and RSQLite.")
 ```
 
 A regression with a million rows and 200 predictors has a design matrix that occupies 1.6 GB, and fitting functions often make further copies of it. The data may also be stored in a database or in files that are larger than the available memory. The memory required can be reduced by storing only the nonzero entries of the design, leaving the design in a file on disk, or reading the data in blocks of rows. We describe when each approach is suitable and apply all three to the same data. The later sections explain which calculations are available after such a fit and how to proceed when nearly collinear predictors or rare events make the computations difficult.
 
 **Fitting:** [example data](#large-data-example) · [choice of approach](#large-choice) · [sparse designs](#sparse-and-mapped-matrices) · [designs on disk](#large-disk) · [databases and files](#large-blocks)
 
-**After fitting:** [predictions, standard errors, and tests](#large-after) · [other outcomes](#large-models)
+**After fitting:** [predictions, standard errors, and tests](#large-after) · [other outcomes](#large-models) · [many outcomes](#large-many)
 
 **Computation:** [collinearity and separation](#large-difficult) · [time and memory](#large-cost)
 
@@ -266,6 +268,31 @@ Because the weight enters through its logarithm, $2^{\hat\beta}$ is the odds rat
 
 Robust standard errors, the assessment of predictions, tests of proportional odds, and `drop1()` are also available for ordinal models fitted from blocks. The bootstrap currently requires a fit with the data in memory.
 
+## Many outcomes with the same predictors {#large-many}
+
+Data can also be large because they contain many outcomes. In studies of gene expression, for example, the same model is fitted to thousands of genes measured in the same persons. The calculations that depend only on the predictors can then be shared. The function `fastglm_prepare()` carries them out once, and `fastglm_batch()` fits the model to each column of a matrix of outcomes.
+
+We simulate 2,000 outcomes for 128 persons, half of whom are treated. The treatment changes the mean of the first 100 outcomes by 0.8 standard deviations and has no effect on the others.
+
+```{r}
+set.seed(7301)
+X <- cbind(intercept = 1, treated = rep(0:1, 64), age = round(runif(128, 20, 70)))
+outcomes <- matrix(rnorm(128 * 2000), 128)
+outcomes[, 1:100] <- outcomes[, 1:100] + 0.8 * X[, "treated"]
+design <- fastglm_prepare(X)
+fits <- fastglm_batch(design, outcomes)
+```
+
+The result is a list with one fitted model per outcome, to which the usual functions apply. We extract the p-value of the treatment effect from each and select outcomes with the method of Benjamini and Hochberg, which limits the expected proportion of false selections to 5%.
+
+```{r}
+p <- vapply(fits, function(f) summary(f)$coefficients["treated", 4], numeric(1))
+selected <- p.adjust(p, method = "BH") < 0.05
+c(correct = sum(selected[1:100]), false = sum(selected[-(1:100)]))
+```
+
+Of the 100 outcomes with an effect, `r sum(selected[1:100])` are selected, together with `r sum(selected[-(1:100)])` of the 1,900 without one. The argument `family` selects other types of outcomes, such as `binomial()`. For linear models, the design is decomposed only once. For logistic and Poisson models, the weights depend on the outcome, so less can be shared.
+
 ## Collinearity and separation {#large-difficult}
 
 ### Nearly collinear predictors
@@ -301,11 +328,11 @@ The other levels are compared with a level that has no events, so the maximum li
 
 ```{r}
 fit_br <- fastglm_streaming(source, family = binomial(), formula = rare,
-                            firth = TRUE, method = "qr")
+                            firth = TRUE)
 round(coef(summary(fit_br))[c("claritySI2", "clarityIF"), 1:2], 1)
 ```
 
-We use the QR method because it can require fewer updates than the default for a bias-reduced fit with separation (24 instead of 299 in this example, where 299 exceeds the default limit of 100). The adjustment depends on the information in the complete data. Fitting bias-reduced models to the individual blocks and averaging them would therefore give a different result. The option `firth = TRUE` is also available for sparse matrices and designs on disk, and the [vignette on bias reduction](firth-fastglm.html) explains the method and its assumptions.
+The adjustment depends on the information in the complete data. Fitting bias-reduced models to the individual blocks and averaging them would therefore give a different result. The option `firth = TRUE` is also available for sparse matrices and designs on disk, and the [vignette on bias reduction](firth-fastglm.html) explains the method and its assumptions.
 
 ## Time and memory {#large-cost}
 

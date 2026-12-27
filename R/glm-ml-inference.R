@@ -73,11 +73,23 @@
             sign(value-b[j])*sqrt(max(0,r$deviance-setup$deviance)/setup$dispersion)
         }
         message <- tryCatch({
-            step <- z*setup$se[j]; endpoint <- b[j]+direction*step; value <- signed(endpoint)
-            expand <- 0L
-            while(abs(value)<z && expand<ctrl$max.expand) {
-                step <- 2*step; endpoint <- b[j]+direction*step; value <- signed(endpoint); expand <- expand+1L
+            # Search outward from a step of one Wald half-width. A restricted fit
+            # can fail far from the estimate (under separation the Wald
+            # half-width is very large), so a failed step is an upper bound for
+            # the next ones.
+            step <- z*setup$se[j]; inner <- 0; failed <- Inf; value <- 0; expand <- 0L; reason <- ""
+            repeat {
+                attempt <- tryCatch(signed(b[j]+direction*step),error=conditionMessage)
+                if(is.character(attempt)) { failed <- step; reason <- attempt }
+                else { inner <- step; value <- attempt; if(abs(value)>=z) break }
+                if(expand>=ctrl$max.expand) {
+                    if(is.finite(failed)) stop(reason,call.=FALSE)
+                    break
+                }
+                step <- if(!is.finite(failed)) 2*inner else if(inner>0) (inner+failed)/2 else failed/8
+                expand <- expand+1L
             }
+            endpoint <- b[j]+direction*step
             if(abs(value)<z) {
                 # The deviance does not reach the cutoff: the profile is
                 # unbounded in this direction (for example under separation).
@@ -99,7 +111,8 @@
     if(any(failed)) {
         out[cbind(match(diagnostics$parameter[failed],rownames(out)),
                   ifelse(diagnostics$side[failed]=="lower",1L,2L))] <- NA_real_
-        warning(sum(failed)," profile endpoints failed; inspect attr(result, 'diagnostics')",call.=FALSE)
+        warning(sum(failed),ngettext(sum(failed)," profile endpoint"," profile endpoints"),
+                " failed; inspect attr(result, 'diagnostics')",call.=FALSE)
     }
     attr(out,"diagnostics") <- diagnostics
     attr(out,"method") <- "profile likelihood"

@@ -11,9 +11,7 @@
 #' @param object a fitted fastglm GLM, count, two-part, ordinal, or multinomial
 #'   (vector GLM) model. For multinomial fits the scores are the ordinary scores
 #'   of the K - 1 linear predictors at the estimate, accumulated over row blocks,
-#'   and `boundary` in the result is `TRUE` when fitted probabilities are
-#'   numerically 0 or 1 (the separation flag of the fit); `boundary = TRUE` as an
-#'   argument is not available. For
+#'   and `boundary = TRUE` as an argument is not available. For
 #'   truncated, hurdle, zero-inflated, and two-part fits the scores are the
 #'   joint estimating scores of all components, including log theta when it
 #'   is estimated.
@@ -64,6 +62,12 @@
 #'   that an interior solution is absent. Source rows and values must remain
 #'   unchanged since fitting. Unavailable row diagnostics retain a reason.
 #'   `threads` is the number of threads the fit used, when the fit records it.
+#'   For GLMs and multinomial models fitted by maximum likelihood,
+#'   `infinite.estimates` names the coefficients whose estimates appear to be
+#'   infinite because of separation. It is based on a further scoring step from
+#'   the reported estimates. Such a step is close to zero at a finite maximum,
+#'   whereas under separation it changes a linear predictor by about one unit
+#'   although the likelihood remains nearly constant.
 #' @md
 #' @export
 fastglm_diagnostics <- function(object,boundary=FALSE,max.rows=5L) {
@@ -75,6 +79,22 @@ fastglm_diagnostics <- function(object,boundary=FALSE,max.rows=5L) {
     # The number of threads the fit used, for fits that record it.
     if(!is.null(object$threads)) out$threads <- object$threads
     out
+}
+
+# Names of coefficients whose maximum likelihood estimates are infinite
+# (separation), or character(0). b holds the reported estimates and delta the
+# next scoring step at them. At a finite maximum this step is close to zero.
+# Under separation the likelihood approaches its limit exponentially, so that
+# each step moves some linear predictor by about one unit (logit and log
+# links) while the likelihood hardly changes. `change` returns the largest
+# absolute change of a linear predictor for a step; it reads the data and is
+# called only when some coefficient still changes. `decrement` is
+# delta' score / (0.1 + deviance): away from the limit nothing is concluded.
+.infinite_estimates <- function(b,delta,decrement,change) {
+    delta[!is.finite(delta)] <- 0
+    if(!is.finite(decrement) || abs(decrement)>1e-3 || !any(abs(delta)>1e-4*abs(b))) return(character())
+    if(!isTRUE(change(delta)>0.05)) return(character())
+    names(b)[abs(delta)>1e-3*abs(b) & abs(delta)>1e-6*max(abs(delta))]
 }
 
 .fastglm_diagnostics <- function(object,boundary,max.rows) {
@@ -102,9 +122,12 @@ fastglm_diagnostics <- function(object,boundary=FALSE,max.rows=5L) {
         }
         score <<- score+drop(crossprod(x,s)); info <<- info+colSums(x^2*ww)
     }
+    step.max <- NULL
     if(inherits(object,"fastglm_stream")) {
         for(k in seq_len(object$source$n_chunks)) { z <- object$fetch(k); add(z$X,z$y,z$weights,z$offset) }
         ordinary.available <- TRUE
+        step.max <- function(d) max(vapply(seq_len(object$source$n_chunks),function(k)
+            max(abs(object$fetch(k)$X[,good,drop=FALSE]%*%d)),numeric(1)))
     } else if(!is.null(object$y)) {
         x <- tryCatch(model.matrix(object), error=function(e) NULL)
         off <- object$offset
@@ -112,6 +135,11 @@ fastglm_diagnostics <- function(object,boundary=FALSE,max.rows=5L) {
             if(is.null(off)) off <- rep(0,nrow(x))
             .design_blocks(x,function(z,i) add(z,object$y[i],object$prior.weights[i],off[i]))
             ordinary.available <- TRUE
+            step.max <- function(d) {
+                largest <- 0
+                .design_blocks(x,function(z,i) largest <<- max(largest,abs(z[,good,drop=FALSE]%*%d)))
+                largest
+            }
         }
     }
     if(!ordinary.available) score[] <- info[] <- NA_real_
@@ -124,7 +152,11 @@ fastglm_diagnostics <- function(object,boundary=FALSE,max.rows=5L) {
         ordinary.score.available=ordinary.available,
         standardized.score=if(ordinary.available) max_abs(score/sqrt(info)) else NA_real_,
         covariance.condition=if(length(v) && all(is.finite(v))) kappa(v,exact=TRUE) else NA_real_,
-        boundary=isTRUE(object$boundary),theta.boundary=if(!is.null(object$theta)) object$theta<=1e-6 || object$theta>=1e8 else FALSE)
+        boundary=isTRUE(object$boundary) || identical(object$convergence.reason,"converged_boundary"),theta.boundary=if(!is.null(object$theta)) object$theta<=1e-6 || object$theta>=1e8 else FALSE)
+    out$infinite.estimates <- if(ordinary.available && !isTRUE(object$firth) && length(v)) {
+        delta <- drop(v%*%score)
+        .infinite_estimates(b[good],delta,sum(delta*score)/(0.1+abs(object$deviance)),step.max)
+    } else character()
     out$convergence.reason <- if(!is.null(object$convergence.reason)) object$convergence.reason else
         if(isTRUE(object$converged)) "converged" else "not_converged"
     if(isTRUE(object$firth)) {

@@ -82,13 +82,16 @@ protected:
     fglm::FamilyParams fam_params;  // theta / var_power / link_power for params-aware families
     bool firth_;                    // true = Firth bias-reduced score
     double log_det_XtWX_;           // log|X'WX| from most recent solve_wls (used by Firth)
-    MatrixXd A_prev;                // (X'WX)^{-1} from previous IRLS iteration (lagged leverages)
+    MatrixXd A_prev;                // (X'WX)^{-1} for the leverages of the row-block path
     bool     A_prev_available;
     fglm::GammaWeightGroups dispersion_weight_groups;
     VectorXd gamma_adjustment;
     double gamma_step_phi = 1;
     bool gamma_step_failed = false;
     bool gamma_initial_consistent = false;
+    // The initial linear predictor is offset + X * start, so the deviance at
+    // the start can be compared with that of the first update.
+    bool start_consistent = false;
     bool firth_step_failed = false;
     bool firth_step_limited = false;
     bool firth_step_halved_ = false;   // a step of the current iteration was halved
@@ -248,6 +251,30 @@ protected:
         });
     }
     
+    // TODO (note added 2026-12-22 from a comparison made for the sparsenal
+    // package): consider observed-information weights for the step when the
+    // link is not canonical. These are Fisher weights, so the iterations
+    // converge linearly for such links. With pw the prior weight, the weight
+    // of a Newton step is
+    //   pw * [ mu'^2 / V + (mu - y) * (mu'' / V - mu'^2 V' / V^2) ],
+    // which equals the Fisher weight for canonical links (for Gamma(log) it
+    // is pw * y / mu). fglm::d2mu_deta2() in families.h already gives mu''.
+    // Evidence: 1,200 random fits at tol = 1e-12 and maxit = 100. Median
+    // iterations of the fits that converged, now and with Newton steps:
+    //   cloglog 12 and 5, probit 7 and 4, Gamma(log) 13 and 6,
+    //   Poisson(sqrt) 8 and 4.
+    // The largest relative score at the reported solution was also smaller
+    // (medians of 2e-8 to 3e-7 now, below 1e-10 with Newton steps in nearly
+    // all of these fits). There was no clear gain for Poisson(identity) or
+    // Gamma(identity).
+    // Points to respect in an implementation:
+    //  - The working response needs the same weight: z = eta - offset -
+    //    (dl/deta) / w_obs, with dl/deta = pw * (mu - y) * mu' / V.
+    //  - Observed weights can be negative (Gamma(identity), Gaussian(log),
+    //    Gaussian(inverse)). Use the Fisher weights when any is not positive.
+    //  - Standard errors and vcov() should still use the Fisher weights.
+    //  - Poisson(sqrt) has constant Fisher weights and reuses its factor
+    //    (constant_weights); Newton steps would give that up.
     virtual void update_w() override
     {
         if(firth_ && fglm::bounded_firth_predictors(fam_code)) {
@@ -605,7 +632,8 @@ protected:
         // check for increasing deviance
         //std::abs(deviance - deviance_prev) / (0.1 + std::abs(deviance)) < tol_irls
         if (!firth_skip_dev_halving &&
-            (dev - devold) / (0.1 + std::abs(dev)) >= tol && iterr > 0)
+            (dev - devold) / (0.1 + std::abs(dev)) >= tol &&
+            (iterr > 0 || (start_consistent && conv_rule != 0)))
         {
             int itrr = 0;
             
@@ -648,8 +676,8 @@ protected:
     // where h_i is the leverage diagonal of the hat matrix.
     //
     // Dense path: exact leverages from the current iteration's decomposition.
-    // Streaming path: lagged leverages from A_prev = (X'WX)^{-1} of the
-    //   previous iteration.  The fixed point is identical.
+    // Row-block path: leverages from A_prev = (X'WX)^{-1}, computed at the
+    //   current weights in a separate pass over X.
 
     // Compute d²μ/dη² for all observations.
     void compute_d2mu(Eigen::ArrayXd &d2mu)
@@ -850,8 +878,11 @@ protected:
 
         // --- Streaming path (big.matrix + Cholesky) ---
         if (use_streaming) {
-            const bool current_information=fglm::bounded_firth_predictors(fam_code);
-            if ((fam_code == fglm::FAM_GAMMA_LOG && !A_prev_available) || current_information) {
+            // The information is factorized before the leverages are computed,
+            // so that they belong to the current weights (see glm_sparse.h).
+            const bool bounded=fglm::bounded_firth_predictors(fam_code);
+            const bool current_information=!constant_weights;
+            if ((fam_code != fglm::FAM_GAUSSIAN_IDENTITY && !A_prev_available) || current_information) {
                 fglm::accumulate_xtwx_streamed(X, w, XtWX_buf, -1, &block_pool);
                 if (type == 2) {
                     Ch.compute(XtWX_buf.selfadjointView<Lower>());
@@ -874,8 +905,8 @@ protected:
                     var_mu, mu_eta, weights, phi, A_prev, XtWX_buf, Xtwz_buf,
                     -1, !reuse_factor,
                     fam_code == fglm::FAM_GAMMA_LOG ? &streaming_gamma_adjustment : nullptr,
-                    current_information ? &binomial_working.score : nullptr,
-                    current_information ? &binomial_working.ratio : nullptr, &block_pool);
+                    bounded ? &binomial_working.score : nullptr,
+                    bounded ? &binomial_working.ratio : nullptr, &block_pool);
             }
             if (type == 2) {
                 if (!reuse_factor) {
@@ -1401,6 +1432,18 @@ public:
         return lam;
     }
 
+    bool predictor_matches_start() const
+    {
+        // Without user-supplied starting coefficients the predictor comes from
+        // the starting means, and the first row almost always settles it.
+        const double scale = 1 + std::abs(eta[0]);
+        const double first = X.row(0).dot(beta) + offset[0];
+        if (!(std::abs(first - eta[0]) <= 1e-10 * scale)) return false;
+        const VectorXd mapped = X * beta + offset;
+        return (mapped - eta).cwiseAbs().maxCoeff() <=
+            1e-10 * (1 + eta.cwiseAbs().maxCoeff());
+    }
+
     void init_parms(const Map<VectorXd> & start_,
                     const Map<VectorXd> & mu_,
                     const Map<VectorXd> & eta_) override
@@ -1428,6 +1471,7 @@ public:
         
         //update_w();
         
+        start_consistent = !firth_ && nobs > 0 && predictor_matches_start();
         rank = nvars;
     }
     
@@ -1447,7 +1491,11 @@ public:
     // Allow the NB / hurdle / ZI drivers to update theta (and other
     // params-aware fields) between successive IRLS passes, without
     // reconstructing the solver.
-    void set_fam_params(const fglm::FamilyParams &p) { fam_params = p; }
+    void set_fam_params(const fglm::FamilyParams &p)
+    {
+        fam_params = p;
+        start_consistent = false;   // the stored deviance used the old values
+    }
 
     // Penalized log-likelihood pieces, exposed so the Firth driver can
     // report them back to R.

@@ -1,162 +1,420 @@
 ---
-title: "Count regression, truncation, and excess zeros with fastglm"
+title: "Regression models for counts"
 author: "Jared Huling"
-output: rmarkdown::html_vignette
+output:
+  rmarkdown::html_vignette:
+    math_method:
+      engine: mathjax
+      url: https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js
 vignette: >
-  %\VignetteIndexEntry{Count regression, truncation, and excess zeros with fastglm}
+  %\VignetteIndexEntry{Regression models for counts}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
 
-```{r setup, include=FALSE}
-knitr::opts_chunk$set(collapse=TRUE, comment="#>", message=FALSE)
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", message = FALSE,
+                      fig.width = 7, fig.height = 3.8, dpi = 150, out.width = "100%")
+has_assessor <- requireNamespace("assessor", quietly = TRUE)
+has_pkgs <- all(vapply(c("pscl", "MASS", "ggplot2"), requireNamespace, logical(1),
+                       quietly = TRUE))
+if (!has_pkgs)
+  knitr::knit_exit("The examples of this vignette require the packages pscl, MASS and ggplot2.")
 ```
 
-Counts can exhibit variation beyond that allowed by a Poisson model, and the process generating a zero may differ from the process determining a positive count. These features motivate negative-binomial, hurdle, and zero-inflated models. We describe their mean structures and use predictions to distinguish the quantities they estimate.
+Poisson regression is a common starting point for counts, such as the number of articles a researcher publishes or the number of seizures a patient has. It assumes that the variance of the counts equals their mean. Real counts often vary more than this, and they often contain more zeros than the model predicts. The standard errors of the Poisson model are then too small, and its predicted probabilities can be wrong. Several models address these problems, and they differ in how they explain a zero. This vignette shows how to recognize the problems, how to compare and check the models, and how to report effects on the average count.
+
+**Main analysis:** [data](#count-data) · [Poisson model](#count-poisson) · [negative binomial model](#count-nb) · [models for zeros](#count-zeros) · [comparison of the models](#count-choice) · [model checks](#count-checks) · [effects on the average count](#count-effects) · [tests](#count-tests)
+
+**Extensions:** [clustered data](#count-cluster) · [counts observed only when positive](#count-truncated) · [exposure](#count-offset) · [large data](#count-large)
+
+**Reference:** [assumptions](#count-assumptions) · [table of functions](#count-scope) · [references](#count-references)
+
+## Articles by doctoral students {#count-data}
+
+The data set `bioChemists` in the *pscl* package contains the number of articles that 915 doctoral students in biochemistry published during the last three years of their studies (`art`). The predictors are the gender (`fem`) and marital status (`mar`) of the student, the number of children aged five or younger (`kid5`), a measure of the prestige of the department (`phd`), and the number of articles that the mentor published in the same three years (`ment`).
 
 ```{r}
 library(fastglm)
-set.seed(544)
-d <- data.frame(x=rnorm(500), exposure=runif(500,.8,1.2))
-d$y <- rnbinom(500,mu=d$exposure*exp(.3+.5*d$x),size=1.5)
+data(bioChemists, package = "pscl")
+table(bioChemists$art)
+c(mean = mean(bioChemists$art), variance = var(bioChemists$art),
+  zeros = mean(bioChemists$art == 0))
 ```
 
-# Negative binomial regression for overdispersed counts
+The average is 1.7 articles, and 30% of the students published none. If all students had the same Poisson distribution with this mean, the probability of a zero would be $\exp(-1.69) = `r sprintf("%.2f", exp(-mean(bioChemists$art)))`$, and the variance would also be 1.69. The observed variance is more than twice as large. Some of this additional variation may be explained by the predictors, which we examine next.
 
-The negative-binomial model used here, often called NB2, has variance $\mu+\mu^2/\theta$, where larger $\theta$ corresponds to less overdispersion. `fastglm_nb()` alternates between estimating the regression coefficients with $\theta$ held fixed and estimating $\theta$ with the fitted means held fixed. A fixed value of $\theta$ can instead be supplied through `negbin(theta)`.
+## Poisson regression {#count-poisson}
+
+The Poisson model assumes that the count $y_i$ has mean and variance $\mu_i$, with $\log \mu_i = x_i^\top \beta$. An exponentiated coefficient is thus the factor by which the average count is multiplied when a predictor increases by one unit.
 
 ```{r}
-X <- model.matrix(~x,d)
-nb <- fastglm_nb(X,d$y,offset=log(d$exposure))
-c(theta=nb$theta,SE.theta=nb$SE.theta)
-summary(nb)
+articles <- art ~ fem + mar + kid5 + phd + ment
+poisson_fit <- fastglm(articles, data = bioChemists, family = poisson())
+sum(residuals(poisson_fit, type = "pearson")^2) / df.residual(poisson_fit)
 ```
 
-For a fixed-theta family, the negative-binomial likelihood is fully specified and its scale parameter is one. When theta is estimated, `SE.theta` accounts for estimating the coefficients at the same time. The default coefficient covariance retains the conventional GLM calculation with theta fixed; `vcov(nb, full=TRUE)` instead returns the joint covariance obtained from the observed likelihood curvature for coefficients and theta. The estimated theta in `fastglm_nb()` contributes an additional parameter to AIC. `fastglm_confint_theta()` obtains an interval by holding theta at a sequence of candidate values and refitting the coefficients. The resulting profile likelihood measures how well each candidate fits after allowing the coefficients to adjust. The interval retains theta values that are not rejected by a likelihood-ratio comparison. Its upper endpoint can be infinite when the data remain compatible with the Poisson limit, in which theta grows without bound.
+This ratio divides the sum of the squared Pearson residuals by the residual degrees of freedom. It is close to one if the variance equals the mean. Here the variance is about `r sprintf("%.1f", sum(residuals(poisson_fit, type = "pearson")^2) / df.residual(poisson_fit))` times as large as the model assumes, although the predictors are included. This is called overdispersion. The model also predicts too few zeros, which we see by averaging the probability $\exp(-\hat\mu_i)$ over the students.
 
 ```{r}
-fastglm_confint_theta(nb)
+c(observed = mean(bioChemists$art == 0), poisson = mean(exp(-fitted(poisson_fit))))
 ```
 
-# Positive counts and hurdle models
+## Negative binomial regression {#count-nb}
 
-A zero-truncated model describes counts conditional on being positive. If the underlying count distribution has mean $\mu$ and zero probability $p_0$, its conditional mean is $\mu/(1-p_0)$. The regression coefficients describe $\log(\mu)$, whereas response predictions report the conditional mean.
+### Variation between students
+
+Students with the same predictors still differ in ways that were not recorded, such as the type of their project. Suppose that the mean of student $i$ is $\mu_i g_i$, where $g_i$ is an unobserved factor with a gamma distribution, mean one, and variance $1/\theta$. The counts then have a negative binomial distribution with mean $\mu_i$ and
+$$
+\operatorname{Var}(y_i) = \mu_i + \frac{\mu_i^2}{\theta}, \qquad
+\Pr(y_i = 0) = \left(\frac{\theta}{\theta + \mu_i}\right)^{\theta}.
+$$
+A small value of $\theta$ indicates large differences between students. As $\theta$ increases, the distribution approaches the Poisson distribution. The coefficients have the same interpretation as in the Poisson model. The function `fastglm_nb()` estimates $\theta$ together with the coefficients.
 
 ```{r}
-positive <- subset(d,y>0)
-truncated <- fastglm_truncated(y~x+offset(log(exposure)),data=positive,
-                               dist="negbin")
-head(predict(truncated,se.fit=TRUE)$fit)
+nb_fit <- fastglm_nb(articles, data = bioChemists)
+summary(nb_fit)
 ```
 
-A hurdle model additionally estimates $\pi=\Pr(Y>0)$, giving marginal mean $\pi\mu/(1-p_0)$. Its likelihood separates into a binary component and a positive-count component. Within the positive-count component, the regression coefficients and theta are estimated from the same outcomes and their estimation errors can be related. The covariance calculation therefore uses the curvature of their joint log likelihood, called the observed information. This accounts for uncertainty in theta when reporting coefficient standard errors.
+The estimate of $\theta$ is `r sprintf("%.1f", nb_fit$theta)`. For a student with an expected count of 2, the estimated variance is $2 + 2^2 / `r sprintf("%.1f", nb_fit$theta)` = `r sprintf("%.1f", 2 + 4 / nb_fit$theta)`$ instead of 2. Women are estimated to publish `r round(100 * (1 - exp(coef(nb_fit)[["femWomen"]])))`% fewer articles than men with the same values of the other predictors. The standard error of this coefficient is `r sprintf("%.3f", sqrt(vcov(nb_fit)["femWomen", "femWomen"]))`, compared with `r sprintf("%.3f", sqrt(vcov(poisson_fit)["femWomen", "femWomen"]))` in the Poisson model.
+
+The model also accounts for most of the zeros, although it has no separate component for them.
 
 ```{r}
-hurdle <- fastglm_hurdle(y~x+offset(log(exposure))|x,data=d,dist="negbin")
-summary(hurdle)
-predict(hurdle,newdata=d[1:4,],type="response",se.fit=TRUE)
-predict(hurdle,newdata=d[1:4,],type="zero")
-predict(hurdle,newdata=d[1:4,],type="count")
+c(observed = mean(bioChemists$art == 0),
+  negative_binomial = mean((nb_fit$theta / (nb_fit$theta + fitted(nb_fit)))^nb_fit$theta))
 ```
 
-The first right-hand side specifies the count model, and the second specifies the binary model. An offset inside a right-hand side applies only to that component. An offset supplied as a vector through the function argument applies to the count component; a two-column matrix supplies count and binary offsets separately.
+A large number of zeros is therefore not sufficient evidence for a separate process that generates zeros. Differences between students also lead to more zeros, because students with a low individual mean frequently publish nothing.
 
-`vcov(fit)` has one row per regression coefficient. `vcov(fit, full=TRUE)` also includes theta when it is estimated. Prediction standard errors use this full covariance to account for how a small change in each fitted parameter changes the prediction. This local approximation is called the delta method; it includes dependence between the regression coefficients and theta.
+### Uncertainty of the dispersion
 
-For these count models, the joint information is computed from analytic likelihood derivatives and accumulated over blocks of observations, which suits fits with many coefficients or data read in blocks.
-
-# Zero-inflated counts
-
-A zero-inflated model assigns probability $\pi$ to a structural zero and probability $1-\pi$ to an ordinary count distribution. Its marginal zero probability is $\pi+(1-\pi)p_0$, and its marginal mean is $(1-\pi)\mu$. For an observed zero, the data do not reveal which process generated it. Estimation therefore involves uncertainty about both components, and their coefficient errors can be related. The covariance calculation includes this dependence when reporting uncertainty in the overall mean or zero probability.
+The function `fastglm_confint_theta()` computes a confidence interval for $\theta$ from the profile likelihood, that is, from the values of $\theta$ that a likelihood-ratio test does not reject. If the data are compatible with a Poisson distribution, the upper limit is infinite. The function `anova()` compares the two models directly.
 
 ```{r}
-set.seed(545)
-d$inflated <- ifelse(rbinom(nrow(d),1,plogis(-.8+.4*d$x)),0,d$y)
-zi <- fastglm_zi(inflated~x+offset(log(exposure))|x,data=d,
-                 dist="poisson",em.maxit=300)
-predict(zi,newdata=d[1:4,],type="prob",at=0:4)
-predict(zi,newdata=d[1:4,],type="response",se.fit=TRUE)
+as.numeric(fastglm_confint_theta(nb_fit))
+anova(poisson_fit, nb_fit)
 ```
 
-The same `type="zero"` prediction reports the marginal probability of observing zero in both hurdle and zero-inflated models. The meaning of `type="count"` differs: it is the conditional positive mean for a hurdle model and the ordinary count-component mean for a zero-inflated model.
+### Consequences of neglected overdispersion
 
-## Testing associations within and across components
-
-A predictor can contribute to the count regression, the binary regression, or both. `fastglm_wald_test()` tests the corresponding coefficients jointly and prints the hypothesis, statistic, degrees of freedom, and p-value. By default, a term is tested in each component where it appears. Selecting `component="count"` or `component="zero"` restricts the hypothesis to that component. For a categorical predictor, all coefficients belonging to the formula term are included.
+A simulation shows the consequence for tests. We generate 1,000 data sets from the negative binomial model without a difference between men and women, and count how often the difference is significant at the 5% level. We include the Poisson model with robust standard errors, which do not assume that the variance equals the mean.
 
 ```{r}
-fastglm_wald_test(hurdle,terms="x")
-fastglm_wald_test(hurdle,terms="x",component="count")
-fastglm_wald_test(zi,terms="x",component="zero")
-fastglm_wald_test(truncated,terms="x")
+set.seed(2718)
+no_difference <- fastglm_nb(update(articles, . ~ . - fem), data = bioChemists)
+rejected <- replicate(1000, {
+  data <- transform(bioChemists, art = rnbinom(915, mu = fitted(no_difference),
+                                               size = no_difference$theta))
+  p <- fastglm(articles, data = data, family = poisson())
+  nb <- fastglm_nb(articles, data = data)
+  variance <- c(vcov(p)["femWomen", "femWomen"],
+                fastglm_vcov(p, type = "HC1")["femWomen", "femWomen"],
+                vcov(nb)["femWomen", "femWomen"])
+  estimate <- c(coef(p)[["femWomen"]], coef(p)[["femWomen"]], coef(nb)[["femWomen"]])
+  abs(estimate) / sqrt(variance) > 1.96
+})
+setNames(rowMeans(rejected), c("Poisson", "Poisson, robust", "negative binomial"))
 ```
 
-The binary coefficient describes positive-outcome probability in a hurdle model and structural-zero probability in a zero-inflated model. The printed component label makes this distinction explicit. These are first-order chi-square tests, so sparse outcomes, extreme coefficients, or weakly identified mixture components can make their approximation inaccurate. An estimated negative-binomial size at its numerical boundary returns an unavailable test with an explanation.
+The Poisson model finds a difference in `r round(100 * mean(rejected[1, ]))`% of the data sets, although there is none. With the other two methods, the proportion is close to 5%. Robust standard errors thus suffice if only the average count is of interest. A model for the distribution is needed to predict probabilities, such as the probability of publishing nothing.
 
-Named contrasts can also combine coefficients from different components using the `count_` and `zero_` names returned by `coef()`. Such a hypothesis needs a substantive interpretation: equality between a log-mean coefficient and a log-odds coefficient does not mean equal changes in the outcome. For comparisons on the outcome scale, the average predictions below are often easier to interpret. The test retains cross-component covariance, including covariance supplied through `fastglm_vcov()`.
+## Models with a separate component for zeros {#count-zeros}
 
-For truncated, hurdle, and zero-inflated negative-binomial fits, the default regression covariance accounts for estimating size jointly. `fastglm_nb()` retains its conventional GLM covariance with size fixed. Its joint observed covariance can instead be used by selecting the regression rows and columns:
+### Two explanations of a zero
+
+A hurdle model describes the counts in two steps. The first step determines whether a student publishes at all, and the second how many articles are published by those who do. Each zero results from the first step.
+
+A zero-inflated model assumes two groups. Students in the first group never publish, for example because they plan a career in which articles are not needed. Those in the second group have an ordinary count distribution, which can also yield a zero. The data do not show to which group a student with a zero belongs. The model estimates only the probability.
+
+### Models without predictors
+
+The difference is easiest to see without predictors and with Poisson counts. The hurdle model reproduces the observed proportion of students with at least one article. For the zero-inflated model, let $\pi$ be the probability of the first group and $\mu$ the mean in the second. The probability of a zero is then $\pi + (1 - \pi) \exp(-\mu)$.
 
 ```{r}
-regression <- names(coef(nb))
-joint_covariance <- vcov(nb,full=TRUE)[regression,regression,drop=FALSE]
-fastglm_wald_test(nb,terms="x",vcov.=joint_covariance)
+hurdle_simple <- fastglm_hurdle(art ~ 1, data = bioChemists, dist = "poisson")
+inflated_simple <- fastglm_zi(art ~ 1, data = bioChemists, dist = "poisson")
+plogis(coef(hurdle_simple)[["zero_(Intercept)"]])
+group <- plogis(coef(inflated_simple)[["zero_(Intercept)"]])
+mu <- exp(coef(inflated_simple)[["count_(Intercept)"]])
+c(never = group, zero = group + (1 - group) * exp(-mu))
 ```
 
-Simulation from a fitted model can help assess whether its zero frequency and upper tail resemble those in the observed data. This comparison describes model adequacy and does not replace uncertainty assessment or validation on new observations.
+The first number is the proportion of students with at least one article, `r sprintf("%.2f", mean(bioChemists$art > 0))`. According to the zero-inflated model, `r round(100 * group)`% of the students belong to the group that never publishes, and the remaining zeros occur by chance in the other group. The two models describe these data equally well, with the same probability for each count. The data therefore cannot show which of the two explanations is correct.
+
+### Models with predictors
+
+Both components can depend on predictors. Let $p_0(\mu_i)$ be the probability of a zero for a Poisson or negative binomial count with mean $\mu_i$. The average counts are
+$$
+\text{hurdle: } \Pr(y_i > 0)\, \frac{\mu_i}{1 - p_0(\mu_i)}, \qquad
+\text{zero-inflated: } (1 - \pi_i)\, \mu_i ,
+$$
+with $\log \mu_i = x_i^\top \beta$ and a logistic regression for $\Pr(y_i > 0)$ or $\pi_i$.
 
 ```{r}
-replicates <- simulate(hurdle,nsim=3,seed=546)
-c(observed=mean(d$y==0),vapply(replicates,function(z) mean(z==0),numeric(1)))
+hurdle_fit <- fastglm_hurdle(articles, data = bioChemists, dist = "negbin")
+inflated_fit <- fastglm_zi(articles, data = bioChemists, dist = "negbin")
+round(cbind(hurdle = coef(hurdle_fit), inflated = coef(inflated_fit)), 2)
 ```
 
-For nonnegative continuous outcomes, the two-part model in the semicontinuous-outcomes vignette uses a binary component together with a positive Gamma distribution.
+The two sets of zero coefficients have opposite meanings. In the hurdle model, they describe the probability of at least one article, and in the zero-inflated model the probability of belonging to the group that never publishes. Students of productive mentors are more likely to publish according to both models, so the coefficient `zero_ment` is positive in the first and negative in the second.
 
-# Larger datasets: sparse and blockwise count models
+The same predictors are used for both components by default. Different predictors can be specified after a vertical bar, as in `art ~ fem + ment | ment`, where the second part refers to the zeros.
 
-A large count analysis may require predictors to be stored sparsely or read in blocks. The model specification and uncertainty target should remain the same when the data representation changes. `fastglm_nb()` accepts a sparse matrix directly, while `fastglm_hurdle()` accepts separate count and binary predictor matrices through its first argument and `z`. The response for the matrix hurdle interface is supplied as `response`.
+## Comparison of the models {#count-choice}
 
-```{r}
-Xs <- as(model.matrix(~x,d),"dgCMatrix")
-nb_sparse <- fastglm_nb(Xs,d$y,offset=log(d$exposure))
-hurdle_sparse <- fastglm_hurdle(Xs,response=d$y,z=Xs,
-                                offset=log(d$exposure),dist="negbin")
-max(abs(unname(coef(nb_sparse))-unname(coef(nb))))
+### Observed and predicted frequencies
+
+A useful comparison is that of the number of students with each count and the number predicted by each model, which is the sum of the predicted probabilities over the students.
+
+```{r count-frequencies}
+library(ggplot2)
+k <- 0:10
+inflated_poisson <- fastglm_zi(articles, data = bioChemists, dist = "poisson")
+predicted <- list(
+  "Poisson" = outer(fitted(poisson_fit), k, function(mu, k) dpois(k, mu)),
+  "negative binomial" = outer(fitted(nb_fit), k, function(mu, k)
+    dnbinom(k, mu = mu, size = nb_fit$theta)),
+  "zero-inflated Poisson" = predict(inflated_poisson, type = "prob", at = k),
+  "hurdle negative binomial" = predict(hurdle_fit, type = "prob", at = k))
+frequencies <- do.call(rbind, lapply(names(predicted), function(model)
+  data.frame(model = factor(model, names(predicted)), k = k,
+             students = colSums(predicted[[model]]))))
+observed <- data.frame(k = k, students = tabulate(bioChemists$art + 1, 20)[k + 1])
+ggplot(frequencies, aes(k, students)) +
+  geom_point(data = observed, colour = "grey55", size = 2.4) +
+  geom_line(colour = "#0072B2", linewidth = 0.6) +
+  geom_point(colour = "#0072B2", size = 1.1) +
+  facet_wrap(~ model) + scale_x_continuous(breaks = seq(0, 10, 2)) +
+  labs(x = "Number of articles", y = "Number of students") +
+  theme_minimal(base_size = 11)
 ```
 
-When data are read in blocks, `fastglm_source()` records a function that returns the requested rows and the formula information needed to construct the same predictor columns in each block. A formula with two right-hand sides specifies separate count and binary regressions. The next fit reads five blocks of 100 observations, and its coefficient summary requires no further reads.
+The gray points are the observed numbers, and the blue lines the predictions. The Poisson model predicts `r round(sum(predicted[[1]][, 1]))` students without an article, compared with `r sum(bioChemists$art == 0)` in the data, and too many students with one to three. The zero-inflated Poisson model matches the number of zeros but predicts only `r round(sum(predicted[[3]][, 2]))` students with one article instead of `r sum(bioChemists$art == 1)`. The two negative binomial models agree with the data well and are difficult to distinguish.
+
+### Information criteria
+
+The information criteria take the number of parameters into account.
 
 ```{r}
-read_block <- function(k) d[((k-1)*100+1):(k*100),]
-count_source <- fastglm_source(read_block,5,
-    formula=y~x+offset(log(exposure))|x,prototype=d)
-hurdle_stream <- fastglm_hurdle(count_source,dist="negbin")
-max(abs(unname(coef(hurdle_stream))-unname(coef(hurdle))))
-summary(hurdle_stream)
+compare <- function(models) data.frame(
+  parameters = sapply(models, function(m) attr(logLik(m), "df")),
+  AIC = sapply(models, AIC), BIC = sapply(models, BIC))
+compare(list("Poisson" = poisson_fit, "negative binomial" = nb_fit,
+             "zero-inflated Poisson" = inflated_poisson,
+             "hurdle negative binomial" = hurdle_fit,
+             "zero-inflated negative binomial" = inflated_fit))
 ```
 
-While fitting, these models hold one block of predictor rows and coefficient-sized matrices in memory, and fitted objects keep small records of the block sizes. The source must return the same observations throughout fitting and later inference. The large-data vignette explains how to use file or database readers and how to save predictions block by block when the full prediction vector would be too large for memory.
+The negative binomial distribution improves the fit much more than a separate component for the zeros. Among the negative binomial models, AIC favors the zero-inflated model, whereas BIC, which has a larger penalty for additional parameters, favors the simplest one. Before we choose, we examine whether the models describe the data adequately, because an error in one part of a model can appear as evidence for another part.
 
-# Uncertainty for average counts
+## Checks of the fitted model {#count-checks}
 
-An overall average count can be more directly interpretable than the coefficients of the two regressions. `fastglm_average()` averages the fitted response means over the supplied predictor distribution. Its standard error combines uncertainty in both components and, for negative-binomial counts, theta. The calculation conditions on the predictor values used for averaging.
+A count model consists of a formula for the mean and a distribution around this mean. The *assessor* package provides a plot for each of them, both proposed by Yang (2024).
 
-If observations are correlated within independent groups, a cluster-robust covariance can be used. The estimating contributions from both components are summed within each group before uncertainty is calculated; estimating the two components separately does not justify omitting their cross-component covariance under this sampling structure.
+### Distribution
 
-```{r}
-cluster <- rep(seq_len(100),each=5)
-V <- fastglm_vcov(hurdle,type="HC1",cluster=cluster,full=TRUE)
-fastglm_average(hurdle,vcov.=V)
+For a continuous outcome, residuals from a correct model can be transformed to follow a standard normal distribution, which is checked with a quantile plot. The usual residuals of counts do not have this property, even if the model is correct. The residuals of Yang (2024) correct for the discreteness of the counts and are approximately normal under a correct model, provided that at least one predictor is continuous. The functions `dpit_pois()` and `dpit_nb()` compute them from the counts and the fitted means.
+
+```{r count-residuals, eval = has_assessor, warning = FALSE, fig.height = 3.6}
+library(assessor)
+par(mfrow = c(1, 2), mar = c(4, 4, 2, 1))
+plot(dpit_pois(bioChemists$art, fitted(poisson_fit)), main = "Poisson", cex = 0.5)
+plot(dpit_nb(bioChemists$art, fitted(nb_fit), nb_fit$theta),
+     main = "Negative binomial", cex = 0.5)
 ```
 
-Here the group labels illustrate the interface. In an analysis, they should identify the independent sampling groups, such as sites or patients, and a sufficiently large number of groups is needed for the covariance approximation. `full=TRUE` includes theta so that uncertainty in the average response can use the complete parameter covariance.
+The residuals of the Poisson model are below the line on the left and above it on the right, so both small and large counts are more frequent than the model predicts. This pattern indicates overdispersion. The residuals of the negative binomial model are close to the line.
 
-A bootstrap provides another way to assess uncertainty by repeatedly resampling the independent units and refitting the model. The cluster bootstrap below samples whole groups, preserving observations within each selected group. Its statistic is the average prediction on the original predictor distribution, so the interpretation matches the preceding conditional average.
+### Formula for the mean
+
+These residuals are less sensitive to an error in the formula for the mean. The ordered curve addresses this part. The students are sorted by a variable, here the number of articles by the mentor. The curve compares the cumulative share of the observed articles with the cumulative share of the predicted articles. For example, we consider the students whose mentors published at most two articles.
 
 ```{r}
-boot <- fastglm_bootstrap(hurdle,R=49,seed=547,type="cluster",cluster=cluster,
-    statistic=function(model) mean(predict(model,newdata=d,type="response")))
+few <- bioChemists$ment <= 2
+c(predicted = sum(fitted(poisson_fit)[few]) / sum(fitted(poisson_fit)),
+  observed = sum(bioChemists$art[few]) / sum(bioChemists$art))
+```
+
+These students published `r sprintf("%.1f", 100 * sum(bioChemists$art[few]) / sum(bioChemists$art))`% of all articles, whereas the model predicts `r sprintf("%.1f", 100 * sum(fitted(poisson_fit)[few]) / sum(fitted(poisson_fit)))`%. The ordered curve shows both shares for each possible limit in place of two, and it follows the diagonal if the mean is correct. The function `ord_curve()` accepts the Poisson fit, which has the same formula for the mean as the negative binomial model.
+
+The models so far assume that each additional article by the mentor multiplies the expected count by the same factor. An alternative is that the effect of an additional article decreases, which we describe with the logarithm. We add one because some mentors published nothing.
+
+```{r}
+articles_log <- art ~ fem + mar + kid5 + phd + log(ment + 1)
+poisson_log <- fastglm(articles_log, data = bioChemists, family = poisson())
+```
+
+```{r count-ordered-curve, eval = has_assessor, fig.height = 3.6}
+par(mfrow = c(1, 2), mar = c(4, 4.5, 2, 1))
+ord_curve(poisson_fit, thr = bioChemists$ment, main = "ment",
+          xlab = "Share of predicted articles", ylab = "Share of observed articles")
+ord_curve(poisson_log, thr = bioChemists$ment, main = "log(ment + 1)",
+          xlab = "Share of predicted articles", ylab = "Share of observed articles")
+```
+
+In the left panel, the curve starts below the diagonal, because the model predicts too many articles for students whose mentors published little. With the logarithm, the curve is closer to the diagonal.
+
+### Revised models
+
+```{r}
+nb_log <- fastglm_nb(articles_log, data = bioChemists)
+hurdle_log <- fastglm_hurdle(articles_log, data = bioChemists, dist = "negbin")
+inflated_log <- fastglm_zi(art ~ fem + mar + kid5 + phd + log(ment + 1) | 1,
+                           data = bioChemists, dist = "negbin")
+compare(list("negative binomial" = nb_log, "hurdle negative binomial" = hurdle_log,
+             "zero-inflated negative binomial" = inflated_log))
+plogis(coef(inflated_log)[["zero_(Intercept)"]])
+```
+
+The AIC of the negative binomial model decreases from `r round(AIC(nb_fit))` to `r round(AIC(nb_log))`, although the number of parameters is the same. It is now lower than the AIC of each other model. In the zero-inflated model, we assume the same probability of the additional group for all students, and this probability is estimated to be practically zero. The earlier evidence for such a group was thus largely due to the formula for the mean. That formula predicted too many articles for students of mentors with few articles, and the zero-inflated model compensated for this with additional zeros.
+
+If the zero component contains all predictors, some of its coefficients become infinite, which `fastglm_zi()` reports in a warning. This is a further indication that these data do not support a separate group. We selected the logarithm after inspecting the data, so the resulting standard errors do not reflect this step.
+
+### Choice between the models
+
+Several models often fit similarly well, and the choice should then depend on the question of the analysis.
+
+* If the average count is of interest, the negative binomial model is a reasonable choice, and its coefficients refer directly to this average.
+* If a predictor may affect whether an event occurs and how often it occurs in different ways, the hurdle model describes both. An example is the use of health care, where the first visit is usually the decision of the patient, whereas later visits may also depend on the physician.
+* If a group that cannot have an event is plausible, the zero-inflated model estimates the size of this group. This interpretation relies on knowledge about the subject, since the data can be described equally well by other models.
+
+We use the negative binomial model with the logarithm for the articles, and show the hurdle model for comparison.
+
+## Effects on the average count {#count-effects}
+
+The coefficients of the models with two components cannot be compared with those of the other models, and neither component alone describes the effect on the average count. The function `fastglm_average()` computes this effect for all of them. In the next chunk, we compare the average predicted count if all students were women with that if all were men, given their other predictors. The function `as_women()` changes the design matrix.
+
+```{r}
+all_men <- transform(bioChemists, fem = factor("Men", levels(fem)))
+as_women <- function(x) {
+  change <- function(m) { m[, "femWomen"] <- 1; m }
+  if (is.list(x)) lapply(x, change) else change(x)
+}
+models <- list("ment: negative binomial" = nb_fit,
+               "ment: hurdle" = hurdle_fit,
+               "ment: zero-inflated" = inflated_fit,
+               "log(ment + 1): negative binomial" = nb_log,
+               "log(ment + 1): hurdle" = hurdle_log)
+effects <- lapply(models, fastglm_average, newdata = all_men, contrast = as_women)
+print(do.call(rbind, lapply(effects, as.data.frame)), digits = 2)
+```
+
+Women are estimated to publish about 0.4 fewer articles in three years. The estimates are nearly the same for all models, whether the mentor effect uses `ment` or its logarithm, so neither the component for the zeros nor the form of the mentor effect is important for this question.
+
+This is different for the effect of the mentor. The function `fastglm_marginal_effects()` averages the derivative of the predicted count with respect to a numeric predictor, that is, the approximate change for one additional article by the mentor.
+
+```{r}
+slopes <- lapply(models, fastglm_marginal_effects, "ment", newdata = bioChemists)
+print(do.call(rbind, lapply(slopes, as.data.frame)), digits = 2)
+```
+
+In the models with `ment`, the estimates range from `r sprintf("%.3f", min(sapply(slopes[1:3], function(s) s$estimate)))` to `r sprintf("%.3f", max(sapply(slopes[1:3], function(s) s$estimate)))` articles and depend strongly on the component for the zeros. With the logarithm, the two estimates are similar, `r sprintf("%.3f", slopes[[4]]$estimate)` and `r sprintf("%.3f", slopes[[5]]$estimate)`. Disagreement between count models can therefore be a reason to examine the formula for the mean.
+
+## Tests {#count-tests}
+
+In a model with two components, a predictor has a coefficient in each. The function `fastglm_wald_test()` tests both together by default, or one of them if `component` is specified.
+
+```{r}
+fastglm_wald_test(hurdle_log, terms = "fem")
+```
+
+A likelihood-ratio test compares the model with one that omits the predictor from both components.
+
+```{r}
+anova(update(hurdle_log, . ~ . - fem), hurdle_log)
+```
+
+The two tests agree closely. A likelihood-ratio test of a zero-inflated model against the model without zero inflation does not have the usual chi-square distribution, because the probability of the additional group is zero under the simpler model, which is on the boundary of its range. We therefore use the information criteria and the model checks for this choice.
+
+## Clustered data {#count-cluster}
+
+Counts are often recorded repeatedly for the same person. In a trial of the drug progabide, the seizures of 59 patients with epilepsy were counted in four periods of two weeks (`epil` in the *MASS* package). The predictors are the treatment, the logarithms of the number of seizures before the trial and of age, both centered, and an indicator of the fourth period.
+
+```{r}
+data(epil, package = "MASS")
+seizures <- fastglm_nb(y ~ trt + lbase + lage + V4, data = epil)
+V <- fastglm_vcov(seizures, cluster = epil$subject)
+terms <- names(coef(seizures))
+round(cbind(estimate = coef(seizures), model = sqrt(diag(vcov(seizures)))[terms],
+            clustered = sqrt(diag(V))[terms]), 3)
+```
+
+The model-based standard errors treat the four counts of a patient as independent. The clustered standard error of the treatment effect is about 60% larger, and the effect is no longer significant at the 5% level. For the fourth period, which is compared with the other periods of the same patient, the clustered standard error is smaller.
+
+Clustered standard errors rely on a large number of clusters. A bootstrap that resamples whole patients can be used as a check.
+
+```{r}
+boot <- fastglm_bootstrap(seizures, R = 499, type = "cluster",
+                          cluster = epil$subject, seed = 31)
 boot
 ```
 
-A substantive analysis needs more repetitions than this example uses to estimate the interval endpoints adequately. The reported percentile interval uses quantiles of the refitted statistics. Failed or nonconverged refits are recorded in `diagnostics`, and uncertainty summaries are withheld if any refit fails. The procedure keeps the original predictor coding and transformations fixed, so it does not repeat model selection or data-dependent preprocessing.
+The interval for the treatment effect includes zero, in agreement with the clustered standard error.
+
+## Counts observed only when positive {#count-truncated}
+
+Some counts can only be observed if they are positive. If the students had been found through their publications, those without an article would be missing. A standard count model fitted to the remaining students is then biased, because it assigns a positive probability to zeros that could not be observed. The function `fastglm_truncated()` uses the distribution of the count given that it is positive.
+
+```{r}
+published <- subset(bioChemists, art > 0)
+standard <- fastglm_nb(articles_log, data = published)
+truncated <- fastglm_truncated(articles_log, data = published, dist = "negbin")
+round(cbind(all_students = coef(nb_log), standard = coef(standard),
+            truncated = coef(truncated)), 3)
+```
+
+With the standard model, the coefficients are closer to zero than those from all students, for example `r sprintf("%.3f", coef(standard)[["log(ment + 1)"]])` instead of `r sprintf("%.3f", coef(nb_log)[["log(ment + 1)"]])` for the logarithm of the articles by the mentor. The truncated model corrects much of this bias, although it uses only the students with an article. It assumes that the missing zeros follow the same distribution as the positive counts, which cannot be verified without them. The truncated model is also the second component of a hurdle model, and its estimates equal the count coefficients of `hurdle_log`.
+
+## Exposure {#count-offset}
+
+If the counts refer to periods or populations of different size, the rate per unit is usually of interest. The logarithm of the size is then added to the linear predictor as an offset, a term whose coefficient is fixed at one. The data set `Insurance` in *MASS* contains the number of claims and the number of policyholders for groups of car owners.
+
+```{r}
+data(Insurance, package = "MASS")
+claims <- fastglm(Claims ~ District + Group + Age + offset(log(Holders)),
+                  data = Insurance, family = poisson())
+round(exp(coef(claims)[c("District2", "District3", "District4")]), 2)
+```
+
+The exponentiated coefficients are ratios of claims per policyholder. The rate in district 4, for example, is estimated to be `r round(100 * (exp(coef(claims)[["District4"]]) - 1))`% higher than in district 1. 
+
+In a hurdle or zero-inflated model, an offset in a formula without a vertical bar is used in both components. For the zeros, this is a strong assumption, because the coefficient of the logarithm of the size need not be one in a logistic regression. With a formula such as `y ~ x + offset(log(size)) | x + log(size)`, the offset is only used for the counts, and the coefficient in the component for the zeros is estimated.
+
+## Large data {#count-large}
+
+The functions of this vignette accept sparse design matrices, and data can be read in blocks from files or a database. The estimates are the same up to the convergence tolerance. The [large-data vignette](large-data-fastglm.html) explains how to prepare the data. The next example reads the articles in blocks of at most 200 students.
+
+```{r}
+read_block <- function(b) bioChemists[seq((b - 1) * 200 + 1, min(b * 200, 915)), ]
+blocks <- fastglm_source(read_block, 5, formula = articles_log, prototype = bioChemists)
+in_blocks <- fastglm_nb(blocks)
+max(abs(coef(in_blocks) - coef(nb_log)))
+```
+
+## Assumptions and limitations {#count-assumptions}
+
+* The observations are assumed to be independent unless clustered standard errors or the cluster bootstrap are used.
+* The Poisson and negative binomial models estimate the average count consistently if the formula for the mean is correct, even if the variance is not. The probabilities of single counts, and the estimates of truncated, hurdle, and zero-inflated models, also rely on the assumed distribution.
+* In a zero-inflated model, the group that never has an event is not observed. Its estimated size depends on the assumed count distribution.
+* If a count is limited by a known maximum, such as the number of correct answers in a test, a binomial model is more appropriate.
+* Nonnegative outcomes that are not counts, such as costs, are covered in the vignette on [two-part models](semicontinuous-fastglm.html).
+
+## Functions for counts {#count-scope}
+
+| Task | Functions |
+|:--|:--|
+| Fit a Poisson or negative binomial model | `fastglm()`, `fastglm_nb()`; `negbin(theta)` as the family for a known $\theta$ |
+| Fit a model with a separate component for zeros | `fastglm_hurdle()`, `fastglm_zi()` |
+| Fit counts that are observed only when positive | `fastglm_truncated()` |
+| Predict averages and probabilities | `predict()` with `type = "response"`, `"prob"`, or `"zero"` |
+| Estimate effects on the average count | `fastglm_average()`, `fastglm_marginal_effects()` |
+| Test terms and compare models | `fastglm_wald_test()`, `anova()`, `drop1()`, `AIC()`, `BIC()` |
+| Check the distribution and the mean | `dpit_pois()`, `dpit_nb()`, and `ord_curve()` in *assessor* |
+| Compute confidence intervals | `confint()`, `fastglm_confint_theta()` |
+| Compute robust, clustered, or bootstrap standard errors | `fastglm_vcov()`, `fastglm_bootstrap()` |
+| Simulate counts from a fitted model | `simulate()` |
+
+## References {#count-references}
+
+Yang L (2024). Double probability integral transform residuals for regression models with discrete outcomes. *Journal of Computational and Graphical Statistics*, 33(3), 787-803. [doi:10.1080/10618600.2024.2303336](https://doi.org/10.1080/10618600.2024.2303336)

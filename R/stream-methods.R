@@ -103,8 +103,9 @@ hatvalues.fastglm_stream <- function(model,sink=NULL,...) {
 #'   `cluster` as a vector with `cadjust`, as ordinal fits do, and fits with
 #'   `firth = TRUE` stop because sandwich inference for adjusted scores is not
 #'   implemented. Aliased coefficients have `NA` rows and columns.
-#'   Cluster covariance, count, two-part, and ordinal models support HC0 and HC1. The default is HC3 for
-#'   GLMs and HC0 for count, two-part, and ordinal models.
+#'   Count, two-part, and ordinal models support HC0 and HC1. For GLMs with
+#'   `cluster`, HC0, HC1, and HC3 are available. The default is HC3 for
+#'   GLMs, or HC1 with `cluster`, and HC0 for the other models.
 #' @param cluster optional cluster identifiers; for streaming fits, a function
 #'   of chunk index returning identifiers in the source row order. For dense
 #'   ordinal fits, supply one identifier per retained row, or per row before missing-value
@@ -118,11 +119,21 @@ hatvalues.fastglm_stream <- function(model,sink=NULL,...) {
 #'   must remain consistent across positive-frequency blocks (integers and
 #'   ordinary numeric vectors may be combined). Missing labels are allowed
 #'   only for rows with zero effective frequency.
-#' @param cadjust multiply clustered covariance by `G/(G-1)`.
+#' @param cadjust multiply clustered covariance by `G/(G-1)`, where `G` is the
+#'   number of clusters.
 #' @param block.size maximum number of design rows processed at once.
 #' @param full include the estimated negative-binomial size parameter when
 #'   applicable. Its covariance with the regression coefficients is included.
-#' @details For count and two-part models, the sandwich covariance uses joint
+#' @details With `cluster` and `type = "HC3"`, the covariance of a GLM is computed
+#'   from the change in the coefficients when each cluster is left out in turn.
+#'   The change is approximated by one Fisher scoring step, which is exact for
+#'   linear models. The result is the sum of the outer products of these changes,
+#'   or `(G-1)/G` times this sum (the jackknife estimate) with `cadjust = FALSE`.
+#'   This type is preferable to HC1 when there are few clusters. It requires the
+#'   data in memory, and every coefficient has to remain estimable without any
+#'   one cluster.
+#'
+#'   For count and two-part models, the sandwich covariance uses joint
 #'   estimating scores and the observed derivative of their sum. Cluster scores
 #'   include both model components, so within-cluster dependence can produce
 #'   nonzero covariance between them. The Gamma mean equation does not depend
@@ -182,12 +193,14 @@ fastglm_vcov <- function(object,type=c("HC3","HC2","HC1","HC0"),cluster=NULL,
         type <- match.arg(type,c("HC0","HC1","HC2","HC3"))
         return(.count_robust_vcov(object,type,cluster,cadjust,block.size,full))
     }
+    if(missing(type) && !is.null(cluster)) type <- "HC1"
     type <- match.arg(type)
     if(isTRUE(object$firth)) stop("sandwich inference for adjusted scores is not implemented",call.=FALSE)
-    if(!is.null(cluster) && !type %in% c("HC0","HC1")) stop("cluster covariance supports HC0 or HC1",call.=FALSE)
+    if(!is.null(cluster) && type=="HC2") stop("cluster covariance supports HC0, HC1, and HC3",call.=FALSE)
     good <- !is.na(coef(object)); b <- coef(object)[good]
     if(is.null(object$cov.unscaled)) stop("covariance information was not retained",call.=FALSE)
     bread <- object$cov.unscaled[good,good,drop=FALSE]
+    if(!is.null(cluster) && type=="HC3") return(.cluster_jackknife_vcov(object,cluster,cadjust,block.size,good,bread))
     use.qr <- .has_stream_qr(object)
     p <- length(b); meat <- matrix(0,p,p); clusters <- new.env(hash=TRUE,parent=emptyenv())
     n <- 0L
@@ -244,6 +257,51 @@ fastglm_vcov <- function(object,type=c("HC3","HC2","HC1","HC0"),cluster=NULL,
     dimnames(v) <- list(names(b),names(b))
     if(!all(good)) { full <- matrix(NA_real_,length(good),length(good),dimnames=rep(list(names(coef(object))),2L)); full[good,good] <- v; v <- full }
     v
+}
+
+# HC3 with clusters: the sum over clusters of d d', where d is the change in the
+# coefficients in one Fisher scoring step without the cluster,
+# d = (A - A_g)^{-1} s_g with A the information, A_g the part of cluster g, and
+# s_g its score. With bread = A^{-1} = R'R, rows z = sqrt(omega) R x, and
+# K = z'z, d = R'(I - K)^{-1} R s_g. For a cluster with fewer rows than
+# coefficients, (I - z'z)^{-1} = I + z'(I - zz')^{-1}z needs a smaller matrix.
+.cluster_jackknife_vcov <- function(object,cluster,cadjust,block.size,good,bread) {
+    if(inherits(object,"fastglm_stream"))
+        stop("cluster covariance of type HC3 requires the data in memory; use HC0 or HC1",call.=FALSE)
+    x <- model.matrix(object); n <- nrow(x)
+    if(length(cluster)!=n || anyNA(cluster)) stop("invalid cluster identifiers",call.=FALSE)
+    off <- object$offset; if(is.null(off)) off <- rep(0,n)
+    w <- object$prior.weights; rows <- which(w>0)
+    id <- match(cluster[rows],unique(cluster[rows]))
+    rows <- rows[order(id)]; size <- tabulate(id); g <- length(size)
+    if(g<2L) stop("cluster covariance requires at least two clusters",call.=FALSE)
+    p <- sum(good); R <- chol(bread); total <- matrix(0,p,p)
+    last <- cumsum(size); first <- last-size+1L
+    # Whole clusters are read together, about 'block.size' rows at a time.
+    for(set in split(seq_len(g),(last-1L)%/%block.size)) {
+        i <- rows[first[set[1L]]:last[set[length(set)]]]
+        z <- as.matrix(x[i,,drop=FALSE]); if(!all(good)) z <- z[,good,drop=FALSE]
+        eta <- .model_eta(z,object,off[i]); mu <- object$family$linkinv(eta)
+        dm <- object$family$mu.eta(eta); vv <- object$family$variance(mu)
+        score <- w[i]*dm*(object$y[i]-mu)/vv
+        z <- tcrossprod(z,R); group <- rep.int(seq_along(set),size[set])
+        s <- rowsum(z*score,group,reorder=FALSE); z <- z*(sqrt(w[i]/vv)*abs(dm))
+        start <- first[set]-first[set[1L]]
+        for(j in seq_along(set)) {
+            m <- size[set[j]]; zj <- z[start[j]+seq_len(m),,drop=FALSE]
+            K <- if(m<p) diag(m)-tcrossprod(zj) else diag(p)-crossprod(zj)
+            if(rcond(K)<1e-10)
+                stop("HC3 is undefined because some coefficients cannot be estimated without cluster '",
+                     as.character(cluster[i[start[j]+1L]]),"'; use HC1, or simplify the model",call.=FALSE)
+            s[j,] <- if(m<p) s[j,]+crossprod(zj,solve(K,zj%*%s[j,])) else solve(K,s[j,])
+        }
+        total <- total+crossprod(s)
+    }
+    if(!cadjust) total <- total*(g-1)/g
+    v <- crossprod(R,total%*%R)
+    nm <- names(coef(object)); out <- matrix(NA_real_,length(nm),length(nm),dimnames=list(nm,nm))
+    out[good,good] <- (v+t(v))/2
+    out
 }
 
 #' @exportS3Method sandwich::vcovHC fastglm_stream
@@ -364,10 +422,11 @@ fastglm_average <- function(object,newdata=NULL,contrast=NULL,weights=NULL,
 fitted.fastglm_stream <- function(object,...) predict(object,type="response",...)
 
 #' @exportS3Method summary fastglm_stream
-summary.fastglm_stream <- function(object,dispersion=NULL,...) {
+summary.fastglm_stream <- function(object,dispersion=NULL,vcov.=NULL,...) {
     estimated <- is.null(dispersion) && is.na(.fixed_dispersion(object$family))
     if(is.null(dispersion)) dispersion <- object$dispersion
-    b <- coef(object); se <- sqrt(diag(object$cov.unscaled)*dispersion)
+    b <- coef(object)
+    se <- if(is.null(vcov.)) sqrt(diag(object$cov.unscaled)*dispersion) else sqrt(diag(.supplied_vcov(object,vcov.)))
     stat <- b/se
     pv <- if(estimated) 2*pt(-abs(stat),object$df.residual) else 2*pnorm(-abs(stat))
     tab <- cbind(b,se,stat,pv)
@@ -375,7 +434,8 @@ summary.fastglm_stream <- function(object,dispersion=NULL,...) {
                        if(estimated) "Pr(>|t|)" else "Pr(>|z|)")
     structure(list(call=object$call,coefficients=tab,dispersion=dispersion,
         deviance=object$deviance,df.residual=object$df.residual,nobs=object$nobs,
-        aic=object$aic,converged=object$converged),class="summary.fastglm_stream")
+        aic=object$aic,converged=object$converged,
+        covariance.type=if(!is.null(vcov.)) "supplied covariance"),class="summary.fastglm_stream")
 }
 
 #' @exportS3Method print summary.fastglm_stream
@@ -384,6 +444,7 @@ print.summary.fastglm_stream <- function(x,digits=max(3L,getOption("digits")-3L)
     .fastglm_print_header("Streaming generalized linear model",x$call)
     .fastglm_print_coefficients(x$coefficients,digits=digits,...)
     cat("\n")
+    if(!is.null(x$covariance.type)) .fastglm_print_field("Standard errors",x$covariance.type)
     .fastglm_print_table(data.frame(Dispersion=x$dispersion,Deviance=x$deviance,
         `Residual df`=x$df.residual,AIC=x$aic,check.names=FALSE),digits)
     .fastglm_print_field("Observations",x$nobs)

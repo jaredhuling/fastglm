@@ -330,7 +330,9 @@ vcov.fastglm_ordinal <- function(object,component=c("all","location","threshold"
                                 cadjust=TRUE,block.size=8192L,...) {
     scope <- .fastglm_scope_fit_threads(object)
     on.exit(scope$restore(), add = TRUE)
-    if(length(list(...))) stop("unused ordinal covariance arguments",call.=FALSE)
+    # 'complete' is an argument of stats::vcov() that other packages supply;
+    # ordinal fits have no aliased coefficients, so it has no effect.
+    if(length(setdiff(...names(),"complete")) || ...length()>length(...names())) stop("unused ordinal covariance arguments",call.=FALSE)
     .ordinal_check_inference(object)
     component <- match.arg(component); type <- match.arg(type)
     if(type!="model") {
@@ -353,6 +355,7 @@ vcov.fastglm_ordinal <- function(object,component=c("all","location","threshold"
 
 .ordinal_summary_covariance <- function(object,vcov.) {
     if(is.null(vcov.)) return(vcov(object))
+    if(is.function(vcov.)) vcov. <- vcov.(object)
     .ordinal_check_inference(object)
     if(object$boundary) stop("supplied summary covariance is unsupported with collapsed ordinal categories",call.=FALSE)
     b <- coef(object); d <- length(b)
@@ -478,7 +481,7 @@ deviance.fastglm_ordinal <- function(object,...) {
 #'   interpreted as an infinite endpoint. These are first-order model-based
 #'   intervals, not exact small-sample or cluster-robust intervals.
 #' @export
-confint.fastglm_ordinal <- function(object,parm,level=.95,method=c("wald","profile"),control=list(),...) {
+confint.fastglm_ordinal <- function(object,parm,level=.95,method=c("wald","profile"),control=list(),vcov.=NULL,...) {
     scope <- .fastglm_scope_fit_threads(object)
     on.exit(scope$restore(), add = TRUE)
     # Internal refits are not traced, even under options(fastglm.trace = TRUE).
@@ -490,16 +493,19 @@ confint.fastglm_ordinal <- function(object,parm,level=.95,method=c("wald","profi
         stop("'level' must lie between zero and one",call.=FALSE)
     b <- coef(object)
     if(missing(parm)) parm <- seq_along(b)
-    if(method=="profile") return(.ordinal_profile_confint(object,parm,level,control))
+    if(method=="profile") {
+        if(!is.null(vcov.)) stop("'vcov.' is only used for Wald intervals",call.=FALSE)
+        return(.ordinal_profile_confint(object,parm,level,control))
+    }
     if(length(control)) stop("'control' is only used for profile intervals",call.=FALSE)
-    v <- vcov(object)
+    v <- if(is.null(vcov.)) vcov(object) else .ordinal_summary_covariance(object,vcov.)
     if(is.character(parm)) parm <- match(parm,names(b))
     if(!is.numeric(parm) || anyNA(parm) || any(parm<1 | parm>length(b) | parm!=floor(parm)))
         stop("invalid ordinal parameter selection",call.=FALSE)
     q <- qnorm((1+level)/2)
     out <- b[parm]+outer(sqrt(diag(v))[parm],c(-q,q))
     dimnames(out) <- list(names(b)[parm],paste0(format(100*c((1-level)/2,(1+level)/2),trim=TRUE),"%"))
-    attr(out,"method") <- "Wald with expected Fisher information"
+    attr(out,"method") <- if(is.null(vcov.)) "Wald with expected Fisher information" else "Wald with supplied covariance"
     out
 }
 
@@ -707,7 +713,7 @@ fitted.fastglm_ordinal <- function(object,...) predict(object,...)
 .ordinal_diagnostics <- function(object,boundary=FALSE,max.rows=5L) {
     out <- list(converged=object$converged,convergence.reason=object$convergence.reason,
         iterations=object$iterations,evaluations=object$evaluations,fallbacks=object$fallbacks,
-        rank=object$rank,boundary=object$boundary,
+        rank=object$rank,boundary=object$boundary || identical(object$convergence.reason,"converged_boundary"),
         collapsed.categories=object$levels[object$collapsed.categories],
         score=object$effective$score,ordinary.score=object$effective$ordinary.score,
         score.type=if(object$firth) "mean-bias-reduced" else "ordinary",

@@ -21,7 +21,7 @@
 
 \method{vcov}{fastglm_vglm}(object, ...)
 
-\method{confint}{fastglm_vglm}(object, parm, level = 0.95, ...)
+\method{confint}{fastglm_vglm}(object, parm, level = 0.95, ..., vcov. = NULL)
 
 \method{logLik}{fastglm_vglm}(object, ...)
 
@@ -37,7 +37,7 @@
 
 \method{print}{fastglm_vglm}(x, digits = max(3L, getOption("digits") - 3L), ...)
 
-\method{summary}{fastglm_vglm}(object, ...)
+\method{summary}{fastglm_vglm}(object, vcov. = NULL, ...)
 
 \method{print}{summary.fastglm_vglm}(x, digits = max(3L, getOption("digits") - 3L), ...)
 
@@ -65,6 +65,10 @@ and stops for any \code{method} other than \code{"wald"}).}
 \item{parm}{coefficients, by name or position; defaults to all.}
 
 \item{level}{confidence level.}
+
+\item{vcov.}{for \code{summary()} and \code{confint()}, an optional covariance matrix
+of the coefficients, for example from \code{\link[=fastglm_vcov]{fastglm_vcov()}}, or a function that
+computes it from the fit.}
 
 \item{type}{for \code{residuals()}, \code{"response"} (observed minus fitted
 proportions) or \code{"pearson"} (the response residual divided by

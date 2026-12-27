@@ -187,7 +187,7 @@ An object of class \code{c("fastglm_multinom", "fastglm_vglm")} with
 \code{constraints}, \code{family}, \code{terms}, \code{xlevels}, \code{contrasts}, \code{call},
 \code{fitted.values} (an \code{n} by \code{K} matrix of probabilities), \code{y},
 \code{prior.weights}, \code{offset} (an \code{n} by \code{K - 1} matrix), \code{firth}, \code{rank},
-\code{aliased}, \code{separation}, and the design matrix \code{x}, together with
+\code{aliased}, \code{separation}, \code{infinite.estimates}, and the design matrix \code{x}, together with
 \itemize{
 \item \code{solver}: the solver used, \code{"exact"} or \code{"cg"} (see \code{control}).
 \item \code{products}: the number of information-vector products (0 under the
@@ -259,10 +259,12 @@ example after \code{subset}) are dropped, as in \code{\link[stats:glm]{stats::gl
 response keeps all its levels.
 
 Without bias reduction, a fit with separation has coefficients that
-diverge. The iteration then stops by the usual rule, the fit warns that
-fitted probabilities are numerically 0 or 1 (within 10 times the machine
-epsilon, the threshold of \code{\link[stats:glm]{stats::glm.fit()}}), and \code{separation} is \code{TRUE}.
-With \code{firth = TRUE} the flag is stored but no warning is given.
+diverge. The iteration then stops by the usual rule, the fit gives a
+warning, \code{separation} is \code{TRUE}, and \code{infinite.estimates} names the
+coefficients concerned. Separation is recognized from a further scoring
+step, which would change a linear predictor by about one unit although the
+likelihood remains nearly constant. At a finite maximum this step is close
+to zero.
 Bias-reduced fits near separation converge linearly rather than
 quadratically, so their coefficients stop within a distance that shrinks
 with \code{tol} (about 2e-4 at the default \code{tol = 1e-8} on a separated
