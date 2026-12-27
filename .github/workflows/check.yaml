@@ -33,6 +33,7 @@ jobs:
         with:
           extra-packages: |
             any::rcmdcheck
+            assessor=?ignore-before-r=4.3.0
             arrow=?ignore-before-r=4.2.0
             logistf=?ignore-before-r=4.2.0
             ggplot2=?ignore-before-r=4.2.0

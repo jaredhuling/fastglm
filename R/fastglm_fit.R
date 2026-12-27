@@ -319,7 +319,11 @@ profile.fastglmFit <- function(fitted, ...)
     # members of a set of redundant predictors.
     X <- as.matrix(stats::model.matrix(model))[, !is.na(model$coefficients), drop = FALSE]
     model$qr <- qr(X[good, , drop = FALSE] * sqrt(w[good]), tol = 1e-11)
-    if (is.null(names(model$y))) names(model$y) <- rownames(X)
+    # The names of the results come from the residuals, which are computed from
+    # the response before R 4.6.0 and from the working residuals and weights since.
+    for (part in c("y", "residuals", "weights", "prior.weights"))
+        if (is.null(names(model[[part]])) && length(model[[part]]) == nrow(X))
+            names(model[[part]]) <- rownames(X)
     class(model) <- c("glm", "lm")
     model
 }
