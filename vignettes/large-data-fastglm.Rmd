@@ -1,349 +1,349 @@
 ---
-title: "Large-data estimation and inference with fastglm"
+title: "Fitting models to large data"
 author: "Jared Huling"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Large-data estimation and inference with fastglm}
+  %\VignetteIndexEntry{Fitting models to large data}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
 
-```{r setup, include=FALSE}
-knitr::opts_chunk$set(collapse=TRUE, comment="#>", message=FALSE,
-                      eval=requireNamespace("MASS",quietly=TRUE))
+```{r setup, include = FALSE}
+has_pkgs <- all(vapply(c("ggplot2", "DBI", "RSQLite"), requireNamespace, logical(1),
+                       quietly = TRUE))
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", message = FALSE, eval = has_pkgs)
 ```
 
-Large regression analyses can require more memory than is available on a single computer. Much of that memory is used by the design matrix, whose rows represent observations and whose columns represent the predictors used in the regression. Memory can be reduced by storing only nonzero entries, accessing a matrix from a file, or reading a limited number of rows at a time. We describe when each approach is useful, then consider how to obtain predictions and standard errors without loading the complete dataset.
+A regression with a million rows and 200 predictors has a design matrix that occupies 1.6 GB, and fitting functions often make further copies of it. The data may also be stored in a database or in files that are larger than the available memory. The memory required can be reduced by storing only the nonzero entries of the design, leaving the design in a file on disk, or reading the data in blocks of rows. We describe when each approach is suitable and apply all three to the same data. The later sections explain which calculations are available after such a fit and how to proceed when nearly collinear predictors or rare events make the computations difficult.
+
+**Fitting:** [example data](#large-data-example) · [choice of approach](#large-choice) · [sparse designs](#sparse-and-mapped-matrices) · [designs on disk](#large-disk) · [databases and files](#large-blocks)
+
+**After fitting:** [predictions, standard errors, and tests](#large-after) · [other outcomes](#large-models)
+
+**Computation:** [collinearity and separation](#large-difficult) · [time and memory](#large-cost)
+
+## Diamond prices {#large-data-example}
+
+The `diamonds` data in *ggplot2* contain the prices, in US dollars, of 53,940 round diamonds, together with their weight in carats and their cut, color, and clarity. We convert the three quality ratings to unordered factors, so that each level is compared with the lowest level of the rating (for color, the reference is D, the best grade).
 
 ```{r}
 library(fastglm)
-set.seed(82)
-n <- 1200
-raw <- data.frame(x=rnorm(n),g=factor(rep(letters[1:4],length.out=n)))
-raw$y <- rpois(n,exp(.2+.3*raw$x))
-X <- model.matrix(~x+g,raw)
+diamonds <- as.data.frame(ggplot2::diamonds)
+for (v in c("cut", "color", "clarity"))
+  diamonds[[v]] <- factor(diamonds[[v]], ordered = FALSE)
+aggregate(cbind(price, carat) ~ cut, data = diamonds, FUN = mean)
 ```
 
-# Sparse and mapped matrices
-
-When most design entries are zero, a sparse matrix saves memory by recording the nonzero entries and their locations. The `dgCMatrix` class from the *Matrix* package supplies this representation. It is useful, for example, when a model includes indicators for many categories. The example below converts a small design to sparse form to demonstrate the interface; a design with few zeros may take more memory in this representation.
-
-Sparse and file-backed fitting use Cholesky decompositions, which solve the weighted regressions underlying GLM fitting. The choices `"llt"` and `"ldlt"` are two forms of this decomposition. Both require a full-rank design among observations with positive weight: no predictor column may be an exact linear combination of the others. Redundant columns must therefore be removed before these fits.
+On average, diamonds with the worst cut (fair) cost more than those with the best cut (ideal), although a better cut should increase the value of a diamond. The diamonds with the worst cut are also heavier, and heavier diamonds cost more. To separate the two, we compare diamonds with the same weight, color, and clarity through a Gamma regression with a log link, in which the exponentiated coefficients are ratios of average prices.
 
 ```{r}
-Xs <- as(X,"dgCMatrix")
-sparse_fit <- fastglm(Xs,raw$y,poisson(),method="llt")
-dense_fit <- fastglm(X,raw$y,poisson(),method="llt")
-max(abs(coef(sparse_fit)-coef(dense_fit)))
+fit <- fastglm(price ~ log(carat) + cut + color + clarity, data = diamonds,
+               family = Gamma("log"), method = "llt")
+round(exp(coef(fit)[c("cutGood", "cutVery Good", "cutPremium", "cutIdeal")]), 2)
 ```
 
-A `bigmemory::big.matrix` can store an ordinary matrix in a file and make its entries available as they are needed. This is called memory mapping. The fitting routine reads blocks of rows and avoids making a second complete copy of the design. It still retains several vectors with one entry per observation, so the memory requirement continues to increase with the number of rows. The following example illustrates the same interface using a small matrix held in memory.
+At the same weight, color, and clarity, a diamond with an ideal cut is estimated to cost 17% more than one with a fair cut. Because these data are small enough to analyze in memory, each approach below can be compared with this ordinary fit.
 
-A view selects rows or columns of a `big.matrix` without copying the complete matrix. Views are supported when the matrix uses contiguous storage. For matrices stored as separate columns, the block-reading approach in the next section provides an alternative.
+## Choice of approach {#large-choice}
+
+The appropriate approach depends on where the data are stored and on the form of the design matrix.
+
+| Situation | Approach | Memory required during fitting |
+|:--|:--|:--|
+| Many indicator columns, so that most entries of the design are zero | [Sparse matrix](#sparse-and-mapped-matrices) passed to `fastglm()` | The nonzero entries and several vectors with one entry per row |
+| A numeric design matrix stored in a file on disk | [`big.matrix`](#large-disk) passed to `fastglm()` | Several vectors with one entry per row |
+| The same, with too many rows for such vectors | [`big.matrix`](#large-disk) passed to `fastglm_streaming()` | One block of rows |
+| Data in a database, in Parquet files, or produced by a function | [`fastglm_source()`](#large-blocks) and `fastglm_streaming()` | One block of rows |
+
+In addition, each approach stores matrices with one row and one column per coefficient. The approaches are thus suited to a large number of rows, and a very large number of coefficients can still require substantial memory.
+
+## Sparse designs {#sparse-and-mapped-matrices}
+
+The model above assumes that the logarithm of the price increases linearly with the logarithm of the weight. The weights are recorded to two decimals and take only 273 distinct values, so we can avoid this assumption by giving each weight its own coefficient. Diamonds are then compared only with others of the same recorded weight. The resulting design has 290 columns, but each row has at most five nonzero entries.
 
 ```{r}
-Xb <- bigmemory::as.big.matrix(X)
-mapped_fit <- fastglm(Xb,raw$y,poisson(),method="llt")
-max(abs(coef(mapped_fit)-coef(dense_fit)))
+X_sparse <- Matrix::sparse.model.matrix(~ factor(carat) + cut + color + clarity,
+                                        data = diamonds)
+dim(X_sparse)
+c(sparse_MB = as.numeric(object.size(X_sparse)), dense_MB = 8 * prod(dim(X_sparse))) / 1e6
 ```
 
-# Data sources and a common design across blocks
-
-When even the observation-level working vectors are too large to retain, the data can be read in smaller blocks, called chunks. Fitting by repeatedly reading these blocks is called streaming. A pass is a visit to all blocks. GLM fitting generally requires several passes because each coefficient update depends on the current fitted means.
-
-The function `get_data(k)` below supplies block `k`. A function supplied for another function to call when needed is often called a callback. Here its role is simply to read the requested rows. `fastglm_source()` records this reader together with the number of blocks and the model specification.
-
-The same predictor column must have the same meaning in every block. For example, a factor level absent from one block should not disappear from its design matrix, and a spline should use the same knots throughout. The `prototype` argument supplies an example data frame from which the factor levels, coding of categories, and transformations are established. This stored specification is called the formula schema. In the small example we use the complete data frame as the prototype; for a large analysis, a smaller example can be used if it establishes all intended levels and transformations.
+A sparse matrix records the nonzero entries and their positions, which here takes about 6.6 MB instead of the 125 MB needed for all entries. The function `fastglm()` accepts such a matrix together with the response vector.
 
 ```{r}
-chunk_rows <- 300L
-get_data <- function(k) raw[((k-1L)*chunk_rows+1L):(k*chunk_rows),]
-source <- fastglm_source(get_data, n_chunks=4L,
-                         formula=y~x+g, prototype=raw)
-stream_fit <- fastglm_streaming(source, family=poisson())
-max(abs(coef(stream_fit)-coef(dense_fit)))
-c(passes=stream_fit$passes, chunks=stream_fit$chunk.reads)
-summary(stream_fit)
+fit_sparse <- fastglm(X_sparse, diamonds$price, family = Gamma("log"), method = "llt")
+round(exp(coef(fit_sparse)[c("cutGood", "cutVery Good", "cutPremium", "cutIdeal")]), 2)
 ```
 
-The coefficient summary uses quantities saved during fitting, so `summary()` requires no additional reads. If a reader already constructs the model matrix, it can return `list(X=..., y=..., weights=..., offset=...)` directly. Here `X` contains predictor rows and `y` contains the corresponding responses; weights and offsets are optional. The fitting routine checks each block and applies the selected family's response initialization, including trial totals for grouped binomial outcomes.
+The estimated ratio for an ideal cut is similar, 1.18 instead of 1.17. When a design has few zeros, the sparse representation can take more memory than an ordinary matrix, because the positions must also be stored.
 
-A file or database reader may need to return to its starting position before a new pass. The optional `reset` function performs that operation before the first block is requested. Each request must reproduce the same rows, values, and order. Reader errors stop the fit, and the data must remain unchanged during fitting and subsequent inference.
+Sparse designs and designs on disk are fitted with a Cholesky decomposition (`method = "llt"` or `"ldlt"`). These methods require that no column is an exact linear combination of the others, so redundant columns must be removed before fitting.
 
-The algorithm reuses weighted-regression summaries calculated while checking a proposed coefficient update. Additional passes can still be needed to obtain starting values, shorten an unsuccessful step, fit the intercept-only comparison model, or calculate final summaries. The recorded `passes` and `chunk.reads` values help assess this cost when reading the data is slower than the regression calculations.
+## Designs stored on disk {#large-disk}
 
-# Threads and progress
-
-Each pass forms sums over blocks of rows, such as $X^\top W X=\sum_b X_b^\top W_b X_b$ and $X^\top W z=\sum_b X_b^\top W_b z_b$. With OpenMP, `fastglm_threads()` sets the number of threads that compute the block terms. The block sizes are set by the dimensions of the problem and by block-size settings such as `block.size` or the blocks of a source, never by the number of threads, and the block terms are added in a fixed order. A fit therefore returns identical results for every number of threads, while a change of block size can change results at the level of rounding error. A fit uses the session setting unless `threads` is given (`control=list(threads=)` for multinomial and ordinal models), and records the number it used. Data that form a single block are processed on one thread, so the comparison below uses 40,000 rows, which form three blocks of the default size.
-
-```{r threads}
-fastglm_threads()$threads
-n_big <- 40000L
-X_big <- cbind(1,matrix(rnorm(n_big*4),n_big))
-y_big <- rpois(n_big,exp(.2+.3*X_big[,2]))
-fit_1 <- fastglm(X_big,y_big,poisson(),method="llt",threads=1)
-fit_2 <- fastglm(X_big,y_big,poisson(),method="llt",threads=2)
-c(fit_1$threads,fit_2$threads)
-identical(coef(fit_1),coef(fit_2))
-```
-
-Dense fits with a QR or SVD method, including the default `method=0` of `fastglm()`, run entirely on one thread, so a dense fit is threaded only with `method="llt"`, `"ldlt"`, or `"auto"`. The evaluation of probit links and of families written in R, and the reading of each source block, also run on one thread, but the cross products of such fits are still threaded. `?fastglm_threads` lists the threaded computations and the default number of threads.
-
-With `trace=TRUE`, a fit prints one line per iteration: the iteration number, the passes over the data so far, the deviance or log likelihood, the number of step halvings, and the elapsed time. Streamed fits trace by default in an interactive session; otherwise, including when a document is knitted, the trace is off unless requested.
-
-```{r trace}
-stream_traced <- fastglm_streaming(source,family=poisson(),trace=TRUE)
-```
-
-A fit can be interrupted between groups of row blocks, and the thread setting is restored afterward.
-
-# Comparing streamed models
-
-`anova(m0, m1)` for two streamed fits reads no data. It uses the log likelihoods saved during fitting and checks that the fits describe the same observations through a fingerprint of the response recorded at fit time: the number of observations, the sum of the weights, and the weighted sums of the response and of its square. Here the smaller model is fitted from a second source with the same reader and prototype.
-
-```{r stream-anova}
-source_x <- fastglm_source(get_data, n_chunks=4L,
-                           formula=y~x, prototype=raw)
-stream_x <- fastglm_streaming(source_x, family=poisson())
-anova(stream_x, stream_fit)
-```
-
-`drop1()` and the sequential `anova()` of one model refit the model without each term. For a streamed fit each refit is a streamed fit, which makes several passes over the source (one or more per iteration). Before the first refit, one line states what will be read. Generalized linear and negative binomial models are refitted by removing design columns from the blocks, so a source made with `cache` serves these refits from its cache. The other models are refitted with a reduced formula, which rebuilds each block from the raw data and so cannot use that cache; for a source made with `cache`, `drop1()` and `anova()` read the source once at the start of the call into a block cache of the raw data in `tempdir()`, every refit reads that cache, and it is removed when the call ends. The refits use the threads of the original fit and are traced only with `trace=TRUE`. No refit holds more than one block of the source in memory.
-
-```{r stream-drop1, message=TRUE}
-drop1(stream_fit, test="LRT")
-```
-
-A stream that cannot be rewound needs `cache`, since a fit reads its blocks several times. Generalized linear and negative binomial fits of such a source can still be compared by refits, which read the cache; refits by formula of the other models read the source again, so for those models the source should be declared with `reusable=FALSE`. A source declared with `reusable=FALSE` serves only the fit it is passed to, and every comparison that would refit the model stops before the first refit:
-
-```{r stream-one-shot, error=TRUE}
-one_shot <- fastglm_source(get_data, n_chunks=4L, formula=y~x+g,
-                           prototype=raw, reusable=FALSE)
-one_shot_fit <- fastglm_streaming(one_shot, family=poisson())
-drop1(one_shot_fit, test="LRT")
-```
-
-# QR updates for nearly collinear predictors
-
-Streaming fits use the `"llt"` Cholesky method by default. At each coefficient update, this method combines weighted products of predictor columns into a small matrix. These products are inexpensive to accumulate across blocks, but they can lose precision when predictors are nearly linear combinations of one another. For example, two measurements may differ only slightly while still carrying distinct information. Rescaling their units can help with differences in magnitude, but it cannot remove their near redundancy.
-
-The option `method="qr"` provides an alternative. QR decomposition summarizes the weighted design using orthogonal transformations, which preserve lengths and angles up to numerical rounding. The streaming calculation updates a small triangular matrix as each block arrives. It does not retain the complete design or form the matrix of weighted crossproducts used by the Cholesky methods. This permits more reliable coefficient updates for difficult predictor configurations, at the cost of additional arithmetic within each pass. The blockwise approach follows the bounded-memory GLM calculations described by [Zietkiewicz and Kosmidis (2024)](https://arxiv.org/abs/2307.07342).
+The *bigmemory* package stores a numeric matrix in a file and reads its entries as they are needed. We write the design to a temporary directory for illustration. In an application, the file would usually be created once, for example with `bigmemory::read.big.matrix()`, and later opened with `bigmemory::attach.big.matrix()`.
 
 ```{r}
-qr_stream <- fastglm_streaming(source,family=poisson(),method="qr")
-max(abs(coef(qr_stream)-coef(stream_fit)))
-head(predict(qr_stream,type="response",se.fit=TRUE)$se.fit)
+X <- model.matrix(~ log(carat) + cut + color + clarity, data = diamonds)
+X_disk <- bigmemory::as.big.matrix(X, backingpath = tempdir(), backingfile = "design.bin",
+                                   descriptorfile = "design.desc")
+fit_disk <- fastglm(X_disk, diamonds$price, family = Gamma("log"), method = "llt")
+max(abs(coef(fit_disk) - coef(fit)))
 ```
 
-For this well-conditioned example, the two methods give essentially the same answer. The QR option is most useful when a Cholesky fit reports that the weighted design is numerically unreliable. It is available for both ordinary and bias-reduced streaming GLMs. Predictions, leverage values, robust covariance, and default average-prediction standard errors use the retained triangular factor to preserve the benefit of the more stable fit. Supplying a covariance matrix explicitly to `fastglm_average()` instead uses that matrix, as requested.
-
-The complete weighted design must still have full column rank. QR does not make an exactly redundant predictor identifiable, and this streaming implementation reports a rank failure rather than choosing coefficients for redundant columns. A single block may contain too few rows or lack some factor levels: rank is assessed after combining all blocks. Storage consists of the current block, small records of block sizes, and summaries whose size grows with the square of the number of coefficients. Thus, this approach addresses a large number of observations; a very large number of predictors can still require substantial memory.
-
-Bias-reduced QR fits check the remaining change in the fitted linear predictors together with the joint adjusted score and, when estimated, dispersion. This is useful when nearly redundant predictors have large coefficients that mostly cancel: the size of an individual coefficient update can then give a poor description of the remaining change in the fitted model. The checks use the current working weights and leverage values and require additional source passes. A better-scaled basis is used for verification when the design requires additional numerical precision. Fits that still fail these checks retain their nonconvergence flag. The bias-reduction vignette illustrates the saved diagnostics.
-
-# Bias reduction for sparse, mapped, and streamed data
-
-A large dataset can still contain small or imbalanced subgroups for which bias reduction is useful. The same `firth=TRUE` option is available for sparse matrices, mapped matrices, and repeatable sources. The bias-reduction vignette describes the estimating equations and their supported families.
-
-For Gamma-log and Gaussian-identity fits, some of the matrix calculations depend only on the predictors and prior weights. These calculations are retained after their initial construction, reducing the work performed on subsequent passes. Poisson-square-root fits can also reuse the information matrix while continuing to update the response-dependent adjustment. The reader still visits each block in order because fitted means and response contributions must be updated.
+The coefficients agree with those of the ordinary fit up to rounding error. This fit does not copy the design into memory, but it keeps several vectors with one entry per row, such as the fitted values. When these are also too large, `fastglm_streaming()` can be applied to the same matrix. It keeps only one block of rows in memory, but tends to be slower.
 
 ```{r}
-set.seed(149)
-positive <- raw
-positive$y <- rgamma(n,shape=2,scale=exp(.2+.3*positive$x)/2)
-positive_source <- fastglm_source(
-    function(k) positive[((k-1L)*chunk_rows+1L):(k*chunk_rows),],
-    4L,formula=y~x+g,prototype=positive)
-bias_stream <- fastglm_streaming(positive_source,Gamma("log"),
-                                 firth=TRUE,tol=1e-9)
-bias_dense <- fastglm(X,positive$y,Gamma("log"),firth=TRUE,tol=1e-9)
-max(abs(coef(bias_stream)-coef(bias_dense)))
-c(passes=bias_stream$passes,blocks_read=bias_stream$chunk.reads)
+fit_disk_blocks <- fastglm_streaming(X_disk, y = diamonds$price, family = Gamma("log"),
+                                     block.size = 10000)
+max(abs(coef(fit_disk_blocks) - coef(fit)))
 ```
 
-Gamma dispersion calculations combine identical prior weights within each block, using only the current block. The fitting state includes matrices whose dimensions depend on the number of coefficients and, for Gamma-log, a coefficient-length adjustment vector. In-memory sparse fits additionally retain one leverage value per observation. Combining weights reduces arithmetic within a pass but not the number of passes, and the data must still be repeatable.
+## Data read in blocks {#large-blocks}
 
-# Prediction and robust inference
+The coefficients of a generalized linear model are computed by repeated weighted regressions. Each of them depends on the data only through sums over the rows, such as $X^\top W X$. If the rows are divided into blocks, these sums are
+$$
+X^\top W X=\sum_{b} X_b^\top W_b X_b,\qquad X^\top W z=\sum_{b} X_b^\top W_b z_b,
+$$
+where $W$ contains the working weights and $z$ the working response. We can therefore read one block, add its contribution, and discard it before reading the next. Because the sums equal those for the complete data, so do the estimates, up to rounding error. The data must be read several times, since the weights change with each update of the coefficients.
 
-A fitted streaming model retains the instructions for reading its data. Calling `predict()` rereads those data, calculates predictions block by block, and normally joins them into a single result. That result can itself be too large for memory, even though the model was fitted successfully.
+### A database
 
-The `sink` argument avoids collecting the complete result. It takes a function that receives the predictions for one block and the block number. That function can write the predictions to a file or reduce them to a small summary before the next block is read. In the following example, only four block means are retained. The name `sink` refers to this destination for the calculated values.
+We store the diamonds in an SQLite database to represent data that are kept outside of R. The added column `id` numbers the rows.
 
 ```{r}
-chunk_means <- numeric(4)
-predict(stream_fit,type="response",
-        sink=function(value,k) chunk_means[k] <<- mean(value))
-chunk_means
-fastglm_average(stream_fit)
+con <- DBI::dbConnect(RSQLite::SQLite(), tempfile(fileext = ".sqlite"))
+DBI::dbWriteTable(con, "diamonds", cbind(id = seq_len(nrow(diamonds)), diamonds))
 ```
 
-The same argument is available for `residuals()` and `hatvalues()`. Residuals compare observed outcomes with fitted means, while leverage values describe the relative influence of an observation's predictor pattern in the weighted-regression step. Processing their values one block at a time avoids retaining a full diagnostic vector.
-
-Standard errors can also be calculated by reading blocks. Robust covariance estimation uses the observed variation in contributions to the estimating equations, allowing the response variance to differ from the variance specified by the fitted family. With correlated observations, contributions are first summed within groups, such as patients or sites. This gives cluster-robust standard errors under the assumption that different groups are independent and that sufficiently many groups are available. The `get_cluster(k)` function below supplies the group identifiers in the same row order as data block `k`. The `HC1` option applies a finite-sample rescaling of this covariance calculation.
+Each block is defined by one query. The queries should divide the rows without overlap and return them in a fixed order.
 
 ```{r}
-cluster_ids <- rep(seq_len(120),each=10)
-get_cluster <- function(k) cluster_ids[((k-1L)*chunk_rows+1L):(k*chunk_rows)]
-V <- fastglm_vcov(stream_fit,type="HC1",cluster=get_cluster)
-sqrt(diag(V))
-fastglm_average(stream_fit,vcov.=V)
+first <- seq(1, nrow(diamonds), by = 10000)
+queries <- sprintf("SELECT * FROM diamonds WHERE id BETWEEN %.0f AND %.0f ORDER BY id",
+                   first, first + 9999)
+queries[1:2]
 ```
 
-The square roots of the diagonal entries of `V` are the coefficient standard errors. Passing `V` to `fastglm_average()` uses the same covariance to quantify uncertainty in the average fitted response, conditional on the observed predictor values.
-
-These calculations retain one block of design rows, matrices whose size depends on the number of coefficients, and small records of the number of rows in each block. Clustered inference additionally retains a contribution vector for each group, so its memory requirement grows with the number of groups. Returning every prediction or residual in a single vector still requires memory proportional to the number of observations; a supplied `sink` function is useful when that output would be too large.
-
-# Ordered outcomes from repeatable blocks
-
-Ordinal models with common or selected threshold-specific slopes can also be fitted without retaining the complete design or response. `fastglm_ordinal_streaming()` uses the same cumulative-link likelihood and mean bias-reduction equations as `fastglm_ordinal()`. The source must preserve the category order and predictor definitions across all blocks. A category or factor level may be absent from an individual block; the category totals and predictor rank are assessed across the complete source. Selected threshold-specific effects use `nonparallel=~term` for formula sources, or predictor column names or indices for matrix sources. These partial models require positive total frequency in every declared category.
-
-The housing satisfaction data provide a small example with frequency weights. Here the reader selects rows from an in-memory table to make the construction visible. For a dataset larger than memory, the reader would obtain each block from a file or database instead.
+The database returns the quality ratings as text, from which the complete set of levels and the reference level cannot be determined within a single block. This information is supplied through `prototype`, a data frame that has the variables of the model with their complete factor levels. It does not need to contain any rows, unless the formula has transformations that depend on the data. We include the depth percentage, `depth`, because a later model uses it.
 
 ```{r}
-housing <- MASS::housing
-housing_source <- fastglm_source(
-    function(k) housing[((k-1L)*18L+1L):(k*18L),,drop=FALSE],
-    n_chunks=4L,formula=Sat~Infl+Type+Cont,
-    prototype=housing,weights="Freq")
-ordinal_stream <- fastglm_ordinal_streaming(housing_source,firth=TRUE)
-summary(ordinal_stream)
-fastglm_diagnostics(ordinal_stream)
+prototype <- data.frame(price = numeric(), carat = numeric(), depth = numeric(),
+                        cut = factor(levels = levels(diamonds$cut)),
+                        color = factor(levels = levels(diamonds$color)),
+                        clarity = factor(levels = levels(diamonds$clarity)))
+source <- fastglm_source_dbi(con, queries, prototype = prototype,
+                             formula = price ~ log(carat) + cut + color + clarity)
+fit_blocks <- fastglm_streaming(source, family = Gamma("log"))
+summary(fit_blocks)
 ```
-
-To allow contact with other residents to have a separate association at each satisfaction threshold, the same source can be fitted with `nonparallel=~Cont`:
 
 ```{r}
-ordinal_partial_stream <- fastglm_ordinal_streaming(
-    housing_source,nonparallel=~Cont,firth=TRUE)
-summary(ordinal_partial_stream)
+max(abs(coef(fit_blocks) - coef(fit)))
 ```
 
-The varying effects must produce ordered cumulative probabilities at the observed predictor values. Predictions check that condition again, since it need not hold when extrapolating beyond the observed predictor range. The [ordinal guide](ordinal-fastglm.html#ordinal-nonparallel) explains the model and its interpretation.
+The fit again agrees with the one computed in memory, while at most 10,000 rows were held at a time.
 
-Logit, probit, and complementary log-log links are supported with either maximum likelihood or mean bias reduction. For bias reduction, the information matrix is first accumulated over every block. A subsequent pass uses that global information to calculate the adjustment. Fitting separate bias-reduced models to the blocks would not produce the same estimator.
+### Parquet files and other sources
 
-Coefficient estimates, model-based covariance, Wald intervals, and numerical diagnostics use the ordinary ordinal interfaces. Predictions can be calculated at supplied predictor values, or the original source can be read again. When the complete prediction matrix would be too large, the `sink` argument receives one block at a time. As above, this function is the destination for the calculated values; it can write them to a file or retain only a summary. The following example retains the predicted number of residents in each satisfaction category for each block.
+Parquet is a common file format for large tables. The function `fastglm_source_arrow()` treats each file as one block, so each file should be small enough to load into memory.
+
+```{r, eval = FALSE}
+fastglm_source_arrow(c("part-1.parquet", "part-2.parquet"), prototype = prototype,
+                     formula = price ~ log(carat) + cut + color + clarity)
+```
+
+For any other kind of storage, `fastglm_source()` accepts a function that returns block `k` as a data frame. The next example assumes that each block was saved with `saveRDS()`.
+
+```{r, eval = FALSE}
+fastglm_source(function(k) readRDS(sprintf("block-%d.rds", k)), n_chunks = 6,
+               prototype = prototype,
+               formula = price ~ log(carat) + cut + color + clarity)
+```
+
+The function can also return a list with the design matrix `X` and the response `y`, in which case no formula or prototype is needed.
+
+### Requirements for the blocks {#large-requirements}
+
+The data are read repeatedly during fitting and again in some later calculations, and the contributions of the blocks can be added only if each column of the design has the same meaning in each block. This leads to the following requirements.
+
+- A block must contain the same rows, in the same order, each time it is read. If a table is being updated, the queries should refer to a fixed copy.
+- The prototype must contain all levels of each factor, because a level that it lacks causes an error. A prototype taken from the first rows of a table can therefore fail when a rare level appears later. A level may be missing from individual blocks.
+- The prototype must be representative when a transformation depends on the data. The basis of a spline or an orthogonal polynomial is computed from the prototype and then used for each block. It should therefore contain a sample of rows that covers the range of the variable.
+- The variables of the model must not have missing values, which stop the fit. Incomplete rows can be excluded in the query, for example with `WHERE price IS NOT NULL`.
+
+## Predictions, standard errors, and tests {#large-after}
+
+A fit from blocks stores the source instead of the data. Calculations that need the individual rows read the blocks again, so the source must remain available and unchanged. Profile-likelihood intervals, score tests, and simulation from the model require a fit with the data in memory.
+
+### Predictions
+
+The function `predict()` returns predictions for the fitted data, or for new data through `newdata`. The complete vector of predictions can itself be too large for memory. A function given as `sink` then receives the predictions for one block at a time and can write them to a file or summarize them. Here we write one file for each block.
 
 ```{r}
-category_totals <- matrix(0,4L,nlevels(housing$Sat),
-    dimnames=list(paste0("block",1:4),levels(housing$Sat)))
-predict(ordinal_stream,sink=function(value,k) {
-    i <- ((k-1L)*18L+1L):(k*18L)
-    category_totals[k,] <<- colSums(value*housing$Freq[i])
-})
-category_totals
+out <- tempfile("predictions-")
+dir.create(out)
+predict(fit_blocks, type = "response",
+        sink = function(value, k) saveRDS(value, file.path(out, sprintf("block-%d.rds", k))))
+list.files(out)
 ```
 
-Residuals and frequency weights can also be processed through a block destination. Returning all predictions, residuals, or weights in one object still requires memory proportional to the number of rows. Fitting storage depends on the largest supplied block, block-size records, and matrices whose dimensions depend on the number of coefficients. The source must itself read blocks without retaining the complete dataset for this memory benefit to apply.
+The functions `residuals()` and `hatvalues()` also accept `sink`.
 
-Peak process memory also includes temporary allocations and memory managed by R. Retaining a smaller design therefore does not guarantee a lower peak for every dataset size. Streaming can use more peak memory than dense fitting for moderate datasets and requires additional time to reread the observations. Its practical benefit should be assessed at the intended data size and with the intended reader, especially when the complete design would be too large to retain.
+### Robust and clustered standard errors
 
-The fitted source retains neither the complete design nor the response. Prediction scores, calibration, common-slope tests, and robust covariance can use the original source directly. Profile intervals, general constrained coefficient-score inference, and refitting bootstraps require retained observations. Average prediction contrasts can use explicitly supplied evaluation data. The source must continue to return the same rows and values whenever it is reread.
-
-## Robust covariance for ordered outcomes
-
-`fastglm_vcov()` rereads an ordinal source once to accumulate the observed sensitivity of the ordinary scores and their variability. Its covariance agrees with the retained-data calculation, including for partial models and mean-bias-reduced estimates. The latter use the first-order ordinary-score convention explained in the [ordinal guide](ordinal-fastglm.html#ordinal-robust).
-
-```{r ordinal-source-covariance}
-V_ordinal <- fastglm_vcov(ordinal_partial_stream,type="HC0")
-fastglm_average(ordinal_partial_stream,newdata=housing,
-                weights=housing$Freq,vcov.=V_ordinal)
-```
-
-Cluster identifiers can describe observations distributed across several source blocks. The next example uses the synthetic predictor rows defined earlier, with an ordered outcome and 120 group identifiers. Repeating the identifiers across blocks illustrates how the score contributions are combined for a group.
-
-```{r ordinal-source-clusters}
-set.seed(110305)
-ordered_data <- raw
-ordered_data$rating <- ordered(cut(.5*ordered_data$x+rlogis(n),
-    c(-Inf,-.5,.75,Inf),labels=c("low","middle","high")))
-ordinal_clusters <- rep(seq_len(120),length.out=n)
-ordinal_source <- fastglm_source(
-    function(k) ordered_data[((k-1L)*chunk_rows+1L):(k*chunk_rows),],
-    n_chunks=4L,formula=rating~x+g,prototype=ordered_data)
-ordinal_cluster_fit <- fastglm_ordinal_streaming(
-    ordinal_source,nonparallel=~x,firth=TRUE)
-ordinal_cluster_ids <- function(k)
-    ordinal_clusters[((k-1L)*chunk_rows+1L):(k*chunk_rows)]
-V_ordinal_cluster <- fastglm_vcov(
-    ordinal_cluster_fit,type="HC1",cluster=ordinal_cluster_ids)
-summary(ordinal_cluster_fit,vcov.=V_ordinal_cluster)
-```
-
-The cluster function returns one identifier for each original row in the requested block. A label has the same meaning throughout the source; factor labels are matched by their values rather than their block-specific integer codes. All individuals represented by a frequency row must belong to its stated cluster. The uncertainty calculation requires sufficiently many independent clusters and an identifiable interior model. It does not add cluster-specific model parameters.
-
-Fitting, covariance calculation, and prediction must use unchanged source rows and values. Clustered covariance retains one score vector per distinct group, so its memory requirement grows with the number of groups and coefficients even though the complete design is not retained.
-
-## Assessment and testing without collecting the observations {#ordinal-source-assessment}
-
-Prediction losses and calibration summarize how the fitted category probabilities relate to observed outcomes. These summaries require only accumulated totals, so `fastglm_ordinal_assess()` can compute them in one source pass. The default result contains the overall scores and calibration tables; it does not retain an entry for every input row.
-
-```{r ordinal-source-assessment}
-ordinal_assessment <- fastglm_ordinal_assess(ordinal_partial_stream,bins=5)
-ordinal_assessment
-```
-
-These calculations use the fitting outcomes and therefore describe apparent performance. Separate evaluation data can still be supplied explicitly. To inspect individual losses, `keep.rows=TRUE` collects the row-score table in memory. Alternatively, a function supplied as `sink` receives each original block's row scores. This function is the output destination: it can write the result and release the block before the next is read.
-
-```{r ordinal-source-assessment-output}
-score_directory <- tempfile("ordinal-scores-")
-dir.create(score_directory)
-save_scores <- function(value,k)
-    saveRDS(value,file.path(score_directory,paste0("block-",k,".rds")))
-fastglm_ordinal_assess(ordinal_partial_stream,sink=save_scores)
-```
-
-The saved tables include global row numbers, represented frequencies, prediction losses, and any exclusion reason. Retaining all row scores requires storage proportional to the number of observations; saving blocks to files moves that storage out of the fitted R object. The compact assessment summaries themselves depend on the number of outcome categories and calibration bins.
-
-```{r ordinal-source-assessment-cleanup, include=FALSE}
-unlink(score_directory,recursive=TRUE)
-```
-
-Common-slope tests also operate on the original source. For the partial housing model, the following test asks whether the threshold-specific contact slopes can be replaced by one common contact effect:
-
-```{r ordinal-source-po-test}
-fastglm_po_test(ordinal_partial_stream,terms="Cont")
-```
-
-The default score test refits the null by maximum likelihood. `null.estimation="meanBR"` requests the ordinary-score calculation at a bias-reduced null estimate, and `method="lr"` compares full and restricted partial models fitted by maximum likelihood. The [ordinal guide](ordinal-fastglm.html#ordinal-partial-comparisons) explains their hypotheses and first-order interpretation. These tests need additional source passes because they refit models and calculate information across all blocks. No observation-level design or outcome array is collected.
-
-An optional diagnostic pass can locate rows with the smallest fitted probabilities or cumulative-predictor gaps:
-
-```{r ordinal-source-boundary-diagnostics}
-fastglm_diagnostics(ordinal_partial_stream,boundary=TRUE,max.rows=3)
-```
-
-The printed rows include their source block and observed category frequency. Original predictor values remain available in `boundary.details`. Only a bounded number of extreme rows are retained, and small probabilities alone do not establish that a bias-reduced solution is absent.
-
-# Parquet and database sources
-
-Parquet is a file format that stores data by column and is commonly used for large tables. `fastglm_source_arrow()` reads one Parquet file as one block, so each file must be small enough to load into memory. A larger table can be divided into several files before fitting.
-
-For data in a database, `fastglm_source_dbi()` runs one supplied query per block. The queries should divide the observations without overlap and return them in a fixed order. The database contents used by the queries must remain unchanged across passes, for example by reading a fixed snapshot of the table.
-
-```{r, eval=FALSE}
-parquet_source <- fastglm_source_arrow(
-    files=c("part-1.parquet","part-2.parquet"),
-    formula=y~x+g, prototype=prototype)
-fit <- fastglm_streaming(parquet_source, family=poisson())
-
-queries <- c("SELECT y, x, g FROM outcomes WHERE id <= 10000 ORDER BY id",
-             "SELECT y, x, g FROM outcomes WHERE id > 10000 ORDER BY id")
-database_source <- fastglm_source_dbi(connection,queries,
-                                      formula=y~x+g,prototype=prototype)
-```
-
-These functions use [Arrow's Parquet reader](https://arrow.apache.org/docs/r/reference/read_parquet.html) and [DBI query retrieval](https://dbi.r-dbi.org/reference/dbGetQuery.html) to obtain each block. The analyst supplies the common model specification and a stable set of observations. This separation permits the same fitting routine to operate on files, databases, or other repeatable readers.
-
-# Streaming negative binomial, hurdle, and two-part models
-
-Negative-binomial, hurdle, and semicontinuous two-part models can also use repeatable sources. A two-component formula gives the count or positive-outcome predictors before `|` and the binary predictors after it. For example, the following hurdle model describes whether a count is positive and, separately, its distribution among positive counts.
+The standard errors in the summary rely on the variance function of the Gamma model and on independent observations. A robust covariance estimates the variability from the data instead, and requires one further reading of the blocks.
 
 ```{r}
-hurdle_source <- fastglm_source(get_data,4,
-                                 formula=y~x+g|x,prototype=raw)
-hurdle_stream <- fastglm_hurdle(hurdle_source,dist="poisson")
-fastglm_average(hurdle_stream)
+V <- fastglm_vcov(fit_blocks, type = "HC0")
+cuts <- c("cutGood", "cutVery Good", "cutPremium", "cutIdeal")
+round(cbind(model = sqrt(diag(vcov(fit_blocks))), robust = sqrt(diag(V)))[cuts, ], 4)
 ```
 
-`fastglm_nb(source)` estimates negative-binomial coefficients and theta from blocks, while `fastglm_twopart(source)` fits the binary and positive Gamma regressions. Their prediction functions accept `sink` functions with the same role described above: each output block is saved or summarized before the next is read. Robust covariance and average prediction contrasts also read blocks. Clustered inference retains a contribution vector for each group, and bootstrap resampling of rows or groups additionally requires row indices or counts proportional to the number of observations. The count and semicontinuous-outcome vignettes explain the quantities these models estimate and illustrate their uncertainty calculations.
+The robust standard errors for the cut are more than 50% larger than the model-based ones, which suggests that the assumed variance does not describe the prices well. The ratio of the two tends to remain the same as the number of observations increases, so the choice between them matters in large data sets as well.
+
+When observations are correlated within groups, such as the diamonds sold by the same dealer, `cluster` is a function that returns the group of each row in block `k`. A group may be spread over several blocks, and the memory required increases with the number of groups. The diamonds data do not identify the dealers, but with a variable `dealer` in the table the call would be
+
+```{r, eval = FALSE}
+dealer <- function(k) {
+  DBI::dbGetQuery(con, sub("*", "dealer", queries[k], fixed = TRUE))$dealer
+}
+fastglm_vcov(fit_blocks, type = "HC1", cluster = dealer)
+```
+
+### Average differences
+
+The function `fastglm_average()` averages predictions over the observed data, and `contrast` specifies a change to the design matrix. We estimate the difference between the average predicted price if each diamond had an ideal cut and the average with the observed cuts, using the robust covariance.
+
+```{r}
+ideal <- function(x) {
+  x[, cuts] <- 0
+  x[, "cutIdeal"] <- 1
+  x
+}
+fastglm_average(fit_blocks, contrast = ideal, vcov. = V)
+```
+
+The average predicted price is about 118 dollars higher with ideal cuts, compared with an average price of 3,933 dollars. As with other regression estimates, this describes an association among diamonds that agree in the remaining variables of the model.
+
+### Comparison of models
+
+The fit stores its log likelihood, so two nested models can be compared without reading the data. It also stores sums of the response and its square, which `anova()` uses to check that both models were fitted to the same response.
+
+```{r}
+fit_no_cut <- fastglm_streaming(source, family = Gamma("log"),
+                                formula = price ~ log(carat) + color + clarity)
+anova(fit_no_cut, fit_blocks)
+```
+
+The cut clearly improves the model. The function `drop1()` fits the model again without each term, and each of these fits reads the data several times.
+
+## Other outcomes {#large-models}
+
+The same sources can be used for other models. With two sets of predictors, the formula has two parts separated by `|`.
+
+| Outcome | Function | Formula |
+|:--|:--|:--|
+| Counts with more variation than Poisson | `fastglm_nb(source)` | `y ~ x` |
+| Counts with many zeros | `fastglm_hurdle(source)`, `fastglm_zi(source)` | <code>y ~ x &#124; z</code> |
+| Positive counts only | `fastglm_truncated(source)` | `y ~ x` |
+| Amounts with many exact zeros | `fastglm_twopart(source)` | <code>y ~ x &#124; z</code> |
+| Unordered categories | `fastglm_multinom(source)` | `y ~ x` |
+| Ordered categories | `fastglm_ordinal_streaming(source)` | `y ~ x` |
+
+The vignettes on [counts](count-firth-fastglm.html), [two-part models](semicontinuous-fastglm.html), [unordered categories](multinom-fastglm.html), and [ordered categories](ordinal-fastglm.html) explain these models and the interpretation of their results.
+
+As an example, we return to the relation between weight and cut that made the average prices misleading. The cut is an ordered outcome, so we fit a proportional odds model. The database returns the cut as text, and its order is given by `levels`.
+
+```{r}
+cut_source <- fastglm_source_dbi(con, queries, prototype = prototype,
+                                 formula = cut ~ log(carat) + color + clarity)
+fit_cut <- fastglm_ordinal_streaming(cut_source, levels = levels(diamonds$cut))
+round(2^coef(fit_cut)["log(carat)"], 2)
+```
+
+Because the weight enters through its logarithm, $2^{\hat\beta}$ is the odds ratio for a diamond that is twice as heavy. The odds of a better cut are estimated to be 18% lower for such a diamond, at the same color and clarity. Heavier diamonds thus tend to have worse cuts, which is consistent with the higher average price of the diamonds with the worst cut.
+
+Robust standard errors, the assessment of predictions, tests of proportional odds, and `drop1()` are also available for ordinal models fitted from blocks. The bootstrap currently requires a fit with the data in memory.
+
+## Collinearity and separation {#large-difficult}
+
+### Nearly collinear predictors
+
+The price may also depend on the proportions of the stone, which are described by the depth percentage. We add a cubic polynomial in the depth, since both shallow and deep stones could be less valuable. The depths are mostly between 58 and 66. Over such a narrow range, the depth, its square, and its cube are almost exact linear combinations of one another. The default method, which is based on a Cholesky decomposition, then stops with an error.
+
+```{r, error = TRUE}
+cubic <- price ~ log(carat) + cut + color + clarity + depth + I(depth^2) + I(depth^3)
+fastglm_streaming(source, family = Gamma("log"), formula = cubic)
+```
+
+The method forms the matrix $X^\top W X$, which magnifies the loss of precision that results from near collinearity. The option `method = "qr"` avoids this matrix. It updates a triangular factor of the weighted design with each block, as described by Zietkiewicz and Kosmidis (2024), and is slower but more accurate.
+
+```{r}
+fit_qr <- fastglm_streaming(source, family = Gamma("log"), formula = cubic, method = "qr")
+fit_glm <- glm(cubic, family = Gamma("log"), data = diamonds)
+max(abs(predict(fit_qr) - predict(fit_glm)))
+```
+
+The fitted values agree with those of `glm()`, which also uses a QR decomposition. In this example, subtracting 62 from the depth before forming the powers would also resolve the problem. The QR method is most useful when the collinearity cannot be removed by a simple transformation. It still requires that no column is an exact linear combination of the others.
+
+### Separation in a large data set
+
+Separation is usually associated with small samples, but it can also occur in a large data set when an event or a category is rare. Among these diamonds, only 67 cost more than 18,600 dollars, and none of them is among the 741 with the lowest clarity, I1.
+
+```{r}
+rare <- I(price > 18600) ~ log(carat) + clarity
+fit_ml <- fastglm_streaming(source, family = binomial(), formula = rare)
+round(coef(summary(fit_ml))[c("claritySI2", "clarityIF"), 1:2], 1)
+```
+
+The other levels are compared with a level that has no events, so the maximum likelihood estimates of these coefficients are infinite. The reported values depend on when the iterations stop, and the standard errors are very large. With `firth = TRUE`, the estimating equations are adjusted to reduce the bias of the estimates, which also makes the estimates finite in this model.
+
+```{r}
+fit_br <- fastglm_streaming(source, family = binomial(), formula = rare,
+                            firth = TRUE, method = "qr")
+round(coef(summary(fit_br))[c("claritySI2", "clarityIF"), 1:2], 1)
+```
+
+We use the QR method because it can require fewer updates than the default for a bias-reduced fit with separation (24 instead of 299 in this example, where 299 exceeds the default limit of 100). The adjustment depends on the information in the complete data. Fitting bias-reduced models to the individual blocks and averaging them would therefore give a different result. The option `firth = TRUE` is also available for sparse matrices and designs on disk, and the [vignette on bias reduction](firth-fastglm.html) explains the method and its assumptions.
+
+## Time and memory {#large-cost}
+
+### Number of readings
+
+When the data are in a database or in files, reading them can take longer than the computations. The fit records how often it read the complete data.
+
+```{r}
+c(updates = fit_blocks$iter, readings = fit_blocks$passes)
+```
+
+With `cache = TRUE`, the source saves each block of the design matrix in a temporary file when it is first read, and later readings use this file. This tends to be worthwhile when the queries are slow and there is enough space on the disk for the design matrix.
+
+```{r, eval = FALSE}
+fastglm_source_dbi(con, queries, prototype = prototype, cache = TRUE,
+                   formula = price ~ log(carat) + cut + color + clarity)
+```
+
+With `trace = TRUE`, a fit prints its progress after each update. This is the default for fits from blocks in an interactive session.
+
+```{r}
+fit_trace <- fastglm_streaming(source, family = Gamma("log"), trace = TRUE)
+```
+
+### Threads
+
+The sums over the rows can be computed by several threads in parallel. The function `fastglm_threads()` reports or sets the number of threads for the session, and the argument `threads` sets it for one fit. The estimates are identical for each number of threads, because the sums are always divided and added in the same way. The blocks themselves are read one at a time.
+
+Fits by `fastglm()` with a design in memory use several threads only with `method = "llt"`, `"ldlt"`, or `"auto"`, and the default QR method uses one. The help page `?fastglm_threads` lists the remaining exceptions.
+
+### Block size
+
+Larger blocks need more memory but fewer requests to the database. A block of $n_b$ rows and $p$ columns takes $8 n_b p$ bytes, or 16 MB for 10,000 rows and 200 columns, and preparing it can temporarily require several times as much. For data of moderate size, reading in blocks can use as much memory as an ordinary fit and takes longer, so an ordinary fit is preferable when enough memory is available. The [benchmark vignette](benchmarks-fastglm.html) compares computing times.
+
+```{r, include = FALSE}
+DBI::dbDisconnect(con)
+```
+
+## Reference
+
+Zietkiewicz, P. and Kosmidis, I. (2024). Bounded-memory adjusted scores estimation in generalized linear models with large data sets. *Statistics and Computing*, 34, 138. [doi:10.1007/s11222-024-10447-z](https://doi.org/10.1007/s11222-024-10447-z)
