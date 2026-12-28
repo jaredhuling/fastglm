@@ -260,3 +260,7 @@ Data that are too large for memory can be read in blocks. The call `fastglm_twop
 | Robust and clustered covariance | `fastglm_vcov()` |
 | Resampling | `fastglm_bootstrap()` |
 | Simulated data from the fitted model | `simulate()` |
+
+## Disclaimer
+
+Claude assisted with the writing of this vignette under the supervision of Jared Huling, who has reviewed all of the writing and work.

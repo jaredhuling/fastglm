@@ -207,3 +207,7 @@ The methods for *broom* apply to each type of model in the package, and those fo
 | `fastglm_twopart()` | `"response"`, `"zero"`, `"positive"` | |
 | `fastglm_ordinal()` | `"latent"`, `"prob"`, `"mean.class"`, and others | `ordinal_reg()` |
 | `fastglm_multinom()` | `"prob"`, `"latent"` | `multinom_reg()` |
+
+## Disclaimer
+
+Claude assisted with the writing of this vignette under the supervision of Jared Huling, who has reviewed all of the writing and work.

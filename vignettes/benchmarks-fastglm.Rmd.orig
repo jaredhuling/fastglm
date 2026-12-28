@@ -704,3 +704,7 @@ Speed advantages depend on the design. A timing comparison is meaningful only af
 - Venables, W. N. and Ripley, B. D. (2002). *Modern Applied Statistics with S* (4th ed.). Springer.
 
 - Zeileis, A., Kleiber, C., and Jackman, S. (2008). Regression models for count data in R. *Journal of Statistical Software*, 27(8), 1&ndash;25. <doi:10.18637/jss.v027.i08>
+
+## Disclaimer
+
+Claude assisted with the writing of this vignette under the supervision of Jared Huling, who has reviewed all of the writing and work.

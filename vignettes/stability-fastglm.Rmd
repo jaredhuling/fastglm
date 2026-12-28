@@ -474,3 +474,7 @@ ggplot(nb12_long, aes(count, Method, colour = Method, shape = Method)) +
 - Zero-inflated fits certify a local maximum; the likelihood can have others.
 - Bias-reduced fits (`firth = TRUE`) do not use the boundary step, and with identity, square-root, or log links whose estimate lies on the boundary they are reported as not converged.
 - An estimate on the boundary of the valid region (`"converged_boundary"`, `"theta_infinite"`) is a maximum, but Wald standard errors and tests do not have their usual justification there.
+
+## Disclaimer
+
+Claude assisted with the writing of this vignette under the supervision of Jared Huling, who has reviewed all of the writing and work.

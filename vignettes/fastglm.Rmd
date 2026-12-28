@@ -183,3 +183,7 @@ The other vignettes describe further types of models and data.
 ## Reference
 
 Marschner, I. C. (2011). glm2: Fitting generalized linear models with convergence problems. *The R Journal*, 3(2), 12-15. [doi:10.32614/RJ-2011-012](https://doi.org/10.32614/RJ-2011-012)
+
+## Disclaimer
+
+Claude assisted with the writing of this vignette under the supervision of Jared Huling, who has reviewed all of the writing and work.

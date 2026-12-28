@@ -374,3 +374,7 @@ DBI::dbDisconnect(con)
 ## Reference
 
 Zietkiewicz, P. and Kosmidis, I. (2024). Bounded-memory adjusted scores estimation in generalized linear models with large data sets. *Statistics and Computing*, 34, 138. [doi:10.1007/s11222-024-10447-z](https://doi.org/10.1007/s11222-024-10447-z)
+
+## Disclaimer
+
+Claude assisted with the writing of this vignette under the supervision of Jared Huling, who has reviewed all of the writing and work.

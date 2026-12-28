@@ -276,3 +276,7 @@ The function `fastglm_vcov()` also applies to the models for [counts](count-firt
 | Average predictions and differences | `fastglm_average(vcov. = )` |
 | Average change per unit of a predictor | `fastglm_marginal_effects(vcov. = )` |
 | Resampling of whole clusters | `fastglm_bootstrap(type = "cluster")` |
+
+## Disclaimer
+
+Claude assisted with the writing of this vignette under the supervision of Jared Huling, who has reviewed all of the writing and work.

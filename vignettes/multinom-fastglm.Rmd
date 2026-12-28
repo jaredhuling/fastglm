@@ -379,3 +379,7 @@ Methods for *broom* and *emmeans* are illustrated in the vignette on [other pack
 Firth, D. (1993). Bias reduction of maximum likelihood estimates. *Biometrika*, 80(1), 27-38. <https://doi.org/10.1093/biomet/80.1.27>
 
 Kosmidis, I. and Firth, D. (2011). Multinomial logit bias reduction via the Poisson log-linear model. *Biometrika*, 98(3), 755-759. <https://doi.org/10.1093/biomet/asr026>
+
+## Disclaimer
+
+Claude assisted with the writing of this vignette under the supervision of Jared Huling, who has reviewed all of the writing and work.

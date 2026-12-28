@@ -418,3 +418,7 @@ max(abs(coef(in_blocks) - coef(nb_log)))
 ## References {#count-references}
 
 Yang L (2024). Double probability integral transform residuals for regression models with discrete outcomes. *Journal of Computational and Graphical Statistics*, 33(3), 787-803. [doi:10.1080/10618600.2024.2303336](https://doi.org/10.1080/10618600.2024.2303336)
+
+## Disclaimer
+
+Claude assisted with the writing of this vignette under the supervision of Jared Huling, who has reviewed all of the writing and work.
