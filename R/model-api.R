@@ -118,7 +118,9 @@ fastglm.formula <- function(x, data, family = gaussian(), subset, na.action,
 }
 
 .quad_rows <- function(x, covariance) {
-    if (inherits(x, "xtx_matrix")) return(XtX::quadratic_diagonal(x, covariance))
+    # Rows with missing values go through the blocks below.
+    if (inherits(x, "xtx_matrix") && XtX::design_finite(x))
+        return(XtX::design_products(x, V = covariance, outputs = "diag_xvxt")$diag_xvxt)
     out <- numeric(nrow(x))
     .design_blocks(x, function(z, i) out[i] <<- rowSums((z %*% covariance) * z))
     out
