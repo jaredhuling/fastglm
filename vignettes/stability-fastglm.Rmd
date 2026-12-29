@@ -1,479 +1,347 @@
 ---
-title: "Numerical stability of fastglm"
+title: "Convergence and numerical stability"
 author: "Jared Huling"
-date: "2026-11-17"
-output: rmarkdown::html_vignette
+output:
+  rmarkdown::html_vignette:
+    math_method:
+      engine: mathjax
+      url: https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js
 vignette: >
-  %\VignetteIndexEntry{Numerical stability of fastglm}
+  %\VignetteIndexEntry{Convergence and numerical stability}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
 
-
-
-A fitted model is useful only if the reported estimate is the maximum of the likelihood, or the software says that it is not. This vignette describes how *fastglm* makes that distinction for generalized linear models, negative binomial, hurdle, zero-inflated, and ordinal models, and it reports a simulation study that compares *fastglm* with `stats::glm.fit()`, *glm2*, `MASS::glm.nb()`, *pscl*, and *ordinal* on designs where fitting is difficult.
-
-# Failure modes of iteratively reweighted least squares
-
-Most of these models are fit by iteratively reweighted least squares (IRLS), or by alternating such fits with updates of a dispersion or mixing parameter. Four problems recur.
-
-- **Invalid steps.** Many links restrict the linear predictor: a square-root or identity link for Poisson data requires a positive mean, and a log link for binomial data requires probabilities below one. A full IRLS step can leave that region, and the software must shorten or redirect it.
-- **Maxima on the boundary.** For such links the maximum itself can lie on the boundary of the valid region, for example where a fitted Poisson mean is zero. Halving the whole step every time it leaves the region then stalls the fit short of the maximum.
-- **Flat likelihoods.** When the likelihood changes little in some direction, as it does in the dispersion parameter of a nearly Poisson negative binomial model, a rule based on the change in the coefficients or in the log likelihood can fail to stop, or can stop early.
-- **False convergence.** If a step is shortened to nothing, the change between iterations is small wherever the fit stopped, and a rule based on that change reports convergence away from the maximum.
-
-The first two are easy to see in a Poisson model with an identity link whose fitted mean reaches zero for some covariate values.
-
-
-``` r
-set.seed(1)
-n <- 1000
-x1 <- runif(n); x2 <- runif(n)
-y <- rpois(n, pmax(0.3 + 2 * x1 - 1.6 * x2, 0.03))
-X <- cbind(1, x1, x2)
-
-tryCatch(glm.fit(X, y, family = poisson("identity")), error = conditionMessage)
-#> Warning in log(y/mu): NaNs produced
-#> [1] "no valid set of coefficients has been found: please supply starting values"
-
-fit <- fastglm(X, y, family = poisson("identity"))
-#> Warning: fastglm: the estimate is on the boundary of the valid region for this
-#> family and link (convergence.reason = 'converged_boundary'); Wald standard
-#> errors and tests are not reliable
-c(converged = fit$converged, reason = fit$convergence.reason)
-#>            converged               reason 
-#>               "TRUE" "converged_boundary"
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", message = FALSE,
+                      fig.width = 7, fig.height = 5.4, dpi = 150, out.width = "100%")
+has_pkgs <- all(vapply(c("MASS", "ggplot2"), requireNamespace, logical(1), quietly = TRUE))
+if (!has_pkgs)
+  knitr::knit_exit("The examples of this vignette require the packages MASS and ggplot2.")
+study <- read.csv("stability-results.csv")
+nb_study <- read.csv("stability-negbin.csv")
+count <- function(data, setting, method, columns) sum(data[data$setting %in% setting & data$method == method, columns])
+good <- c("accurate", "accurate.warning")
+all_settings <- unique(study$setting)
 ```
 
-`glm.fit()` cannot find a valid starting point, while *fastglm* converges to the maximum, which lies on the boundary, and says so: the warning and `convergence.reason = "converged_boundary"` indicate that Wald standard errors do not have their usual justification for this estimate.
+Generalized linear models are usually fitted by iteratively reweighted least squares, which works well in most applications. The algorithm can fail, however, when the link function allows means that are not valid, as in a binomial model with a log link, which is used to estimate risk ratios. It can also fail when the data contain little information about a parameter, as in a negative binomial model for counts with little overdispersion. In these cases the algorithm may stop with an error, or it may stop at estimates that do not maximize the likelihood, so that the resulting tests and confidence intervals can be misleading.
 
-# Convergence checks and step safeguards in fastglm
+This vignette explains why such failures occur and how *fastglm* avoids many of them. It describes the convergence messages of the package and the action that each of them suggests, and it compares how often *fastglm* and other functions found the maximum of the likelihood in simulated data.
 
-*fastglm* reports convergence only when one more step is predicted to change the deviance negligibly (the Fisher or Newton decrement is below `tol` relative to the deviance), not merely when the last step changed little. Steps that leave the valid region are handled in three ways:
+**Using the package:** [risk ratios](#stab-example) · [causes of failed fits](#stab-causes) · [messages and actions](#stab-messages) · [confirmation with glm()](#stab-check)
 
-1. An invalid first update from the starting means is halved toward the intercept-only fit, which is valid whenever the mean response is.
-2. When a later update leaves the region, the observation that leaves first is held partway to its bound and the step is recomputed for the remaining coefficients, so a fit whose maximum lies on the boundary reaches it. A held observation is released if its Lagrange multiplier shows that moving it back inside would improve the likelihood.
-3. A step is used only if it decreases the deviance.
+**Method and evidence:** [algorithm](#stab-algorithm) · [simulation study](#stab-simulation) · [negative binomial models](#stab-negbin)
 
-Models with an outer loop, such as the negative binomial dispersion or the zero-inflation mixture, use the same rule for the joint parameters, and the negative binomial fit also compares the Poisson limit (`theta = Inf`), where the likelihood can be highest. The reason for stopping is returned with the fit:
+**Reference:** [limitations](#stab-limitations) · [functions](#stab-functions) · [reproduction of the results](#stab-reproduce) · [reference](#stab-references)
 
-| `convergence.reason` | Meaning |
-|---|---|
-| `"converged"` | the maximum, certified by the decrement |
-| `"converged_boundary"` | the maximum, on the boundary of the valid region (Wald inference not reliable) |
-| `"theta_infinite"` | negative binomial: the likelihood is highest in the Poisson limit |
-| `"theta_boundary"` | zero-inflated negative binomial: the zero-inflated Poisson limit |
-| `"score_and_predictor_step"` | ordinal models: the maximum, certified by the score and step |
-| `"iteration_limit"`, `"step_halving_failed"`, `"not_converged"`, `"ordering_boundary"` | not converged; the estimate is not certified as a maximum |
+## Risk ratios for low birth weight {#stab-example}
 
-# Simulation study of convergence across model classes
+The data set `birthwt` in the *MASS* package describes 189 births. The outcome `low` indicates a birth weight below 2.5 kg, which occurred in `r sprintf("%.0f%%", 100 * mean(MASS::birthwt$low))` of the births. Suppose that we want to estimate the ratio of the probabilities of a low birth weight for mothers who smoked and mothers who did not, adjusted for age, weight, race, and medical history. A binomial model with a log link has these risk ratios as its exponentiated coefficients.
 
-The designs below were chosen to exercise these problems, and each was simulated 50 times.
-
-
-
-
-``` r
-designs <- unique(results[, c("design", "model", "label")])
-designs <- designs[order(designs$design), ]
-knitr::kable(data.frame(Design = designs$design, Model = designs$label), row.names = FALSE)
+```{r}
+library(fastglm)
+births <- transform(MASS::birthwt, race = factor(race, labels = c("white", "black", "other")))
+model <- low ~ age + lwt + race + smoke + ptl + ht + ui
+tryCatch(glm(model, family = binomial("log"), data = births),
+         error = function(e) conditionMessage(e))
 ```
 
+The function `glm()` stops because its first update yields a probability above one for at least one birth. The message suggests that we supply starting values. An intercept equal to the logarithm of the overall proportion, with all other coefficients equal to zero, is always valid.
 
-
-|Design |Model                                            |
-|:------|:------------------------------------------------|
-|D1     |Poisson regression, identity link, prior weights |
-|D2     |Poisson regression, square-root link, offset     |
-|D3     |Binomial regression, identity link               |
-|D4     |Log-binomial regression                          |
-|D5     |Gamma regression, inverse link (interior)        |
-|D6     |Logistic regression (interior)                   |
-|D7     |Negative binomial, square-root link              |
-|D8     |Negative binomial, identity link                 |
-|D9     |Negative binomial, log link, near Poisson        |
-|D10    |Negative binomial, log link, theta = 0.03        |
-|D11    |Hurdle negative binomial, theta = 0.15           |
-|D12    |Zero-inflated negative binomial, theta = 1.2     |
-|D13    |Zero-inflated Poisson                            |
-|D14    |Partial proportional odds, logit link            |
-|D15    |Partial proportional odds, probit link           |
-
-
-
-Every fit is scored by a criterion computed from its coefficients, not by the value the package reports: minus the deviance for generalized linear models, the log likelihood otherwise, and for the hurdle model the log likelihood of the count part. The reference maximum for each data set is the best of an independent optimizer and all fits: a convex program (CVXR) for the generalized linear models, whose deviances are convex; an active-set constrained optimizer (SLSQP) or BFGS for the negative binomial models, with the Poisson limit as a candidate; BFGS from several starts for the hurdle and zero-inflated models; and a barrier method under the ordering constraints for the ordinal models. No reference was started at a *fastglm* solution. A fit is then
-
-- **ok** if it is reported as converged and is within 1e-6 (relative) of the reference maximum;
-- a **false convergence** if it is reported as converged and is further below;
-- **not converged** if it is not reported as converged;
-- an **error** if it stops with an error.
-
-
-``` r
-methods <- c(fastglm_dense = "fastglm", fastglm_sparse = "fastglm (sparse)",
-             fastglm_stream = "fastglm (streamed)", glm.fit = "glm.fit", glm2 = "glm2",
-             glm.nb = "MASS::glm.nb", hurdle = "pscl::hurdle", zeroinfl = "pscl::zeroinfl",
-             clm = "ordinal::clm")
-classes <- c("ok", "false convergence", "not converged", "error")
-results$Method <- factor(methods[results$method], levels = methods)
-results$Class <- factor(results$class, levels = classes)
-# One row per design and method, one column per outcome class; the design is
-# printed only on its first row.
-summary_table <- function(model) {
-  z <- results[results$model %in% model, ]
-  out <- do.call(rbind, lapply(split(z, list(z$design, z$Method), drop = TRUE), function(r)
-    data.frame(Design = r$design[1], Method = as.character(r$Method[1]),
-               t(as.vector(table(r$Class))), check.names = FALSE)))
-  out <- out[order(out$Design, factor(out$Method, levels = methods)), ]
-  out$Design <- as.character(out$Design)
-  out$Design[duplicated(out$Design)] <- ""
-  knitr::kable(out, row.names = FALSE, align = "llrrrr",
-               col.names = c("Design", "Method", "ok", "false convergence", "not converged", "error"))
-}
-# One palette for every figure: fastglm variants share the dominant colour and
-# differ by shape; comparison packages use recessive greys and blues.
-method_colour <- c("fastglm" = "#C0392B", "fastglm (sparse)" = "#C0392B", "fastglm (streamed)" = "#C0392B",
-                   "glm.fit" = "#4A4A4A", "glm2" = "#8C8C8C", "MASS::glm.nb" = "#2E86C1",
-                   "pscl::hurdle" = "#5DADE2", "pscl::zeroinfl" = "#5DADE2", "ordinal::clm" = "#1F618D")
-method_shape <- c("fastglm" = 16, "fastglm (sparse)" = 17, "fastglm (streamed)" = 15,
-                  "glm.fit" = 4, "glm2" = 3, "MASS::glm.nb" = 1, "pscl::hurdle" = 2,
-                  "pscl::zeroinfl" = 2, "ordinal::clm" = 0)
-# One panel per design and one row per method, so that no two methods share a
-# position; a line from zero to each count makes the comparison by length.
-plot_ok <- function(model, ncol = 2L) {
-  z <- results[results$model %in% model, ]
-  ok <- aggregate(cbind(ok = class == "ok") ~ design + label + Method, data = z, FUN = sum)
-  ok$Method <- factor(ok$Method, levels = rev(levels(droplevels(ok$Method))))
-  ok <- ok[order(ok$design), ]
-  ok$panel <- factor(paste0(ok$design, ": ", ok$label), levels = unique(paste0(ok$design, ": ", ok$label)))
-  ggplot(ok, aes(ok, Method, colour = Method, shape = Method)) +
-    geom_segment(aes(x = 0, xend = ok, yend = Method), linewidth = 0.5, alpha = 0.5) +
-    geom_point(size = 2.4) +
-    facet_wrap(~ panel, ncol = ncol, scales = "free_y",
-               labeller = label_wrap_gen(width = if (ncol > 2L) 26 else 40)) +
-    scale_x_continuous(limits = c(0, 50), breaks = seq(0, 50, 10), expand = expansion(add = 1.5)) +
-    scale_colour_manual(values = method_colour) + scale_shape_manual(values = method_shape) +
-    labs(x = "fits at the maximum (of 50 data sets)", y = NULL) +
-    theme_bw(base_size = 10) +
-    theme(legend.position = "none", panel.grid.minor = element_blank(),
-          panel.grid.major.y = element_blank(), strip.background = element_rect(fill = "grey95"),
-          strip.text = element_text(hjust = 0))
-}
+```{r}
+start <- c(log(mean(births$low)), rep(0, 8))
+with_start <- suppressWarnings(
+  glm(model, family = binomial("log"), data = births, start = start, maxit = 100))
+with_start$converged
 ```
 
-## Generalized linear models
+The algorithm now runs, but it has not converged after 100 iterations. We did obtain convergence with these starting values, after about 2,500 iterations. In *fastglm*, no starting values are needed.
 
-Designs D1 to D4 have maxima on the boundary of the valid region (identity and square-root links for Poisson data, identity and log links for binomial data); D5 and D6 are interior controls. *fastglm* was fit with a dense design, a sparse (`dgCMatrix`) design, and in four chunks with `fastglm_streaming()`.
-
-
-``` r
-summary_table("glm")
+```{r}
+fit <- fastglm(model, data = births, family = binomial("log"))
+c(converged = fit$converged, reason = fit$convergence.reason, iterations = fit$iter)
+exp(cbind(risk_ratio = coef(fit), confint(fit)))["smoke", ]
 ```
 
+The estimated risk of a low birth weight is `r sprintf("%.2f", exp(coef(fit)["smoke"]))` times as high for mothers who smoked as for mothers who did not, given the other variables. The largest fitted probability is `r sprintf("%.2f", max(fitted(fit)))`. The maximum of the likelihood therefore lies inside the region of valid probabilities, and the usual standard errors apply. In this example the model and the data were unproblematic, and the failure was due to the algorithm.
 
+## Causes of failed fits {#stab-causes}
 
-|Design |Method             | ok| false convergence| not converged| error|
-|:------|:------------------|--:|-----------------:|-------------:|-----:|
-|D1     |fastglm            | 49|                 0|             1|     0|
-|       |fastglm (sparse)   | 49|                 0|             1|     0|
-|       |fastglm (streamed) | 49|                 0|             1|     0|
-|       |glm.fit            |  0|                 0|             0|    50|
-|       |glm2               |  0|                 0|             0|    50|
-|D2     |fastglm            | 50|                 0|             0|     0|
-|       |fastglm (sparse)   | 50|                 0|             0|     0|
-|       |fastglm (streamed) | 50|                 0|             0|     0|
-|       |glm.fit            |  0|                 0|             0|    50|
-|       |glm2               |  0|                 0|             0|    50|
-|D3     |fastglm            | 49|                 0|             1|     0|
-|       |fastglm (sparse)   | 49|                 0|             1|     0|
-|       |fastglm (streamed) | 49|                 0|             1|     0|
-|       |glm.fit            |  0|                 0|             0|    50|
-|       |glm2               |  0|                 0|             0|    50|
-|D4     |fastglm            | 50|                 0|             0|     0|
-|       |fastglm (sparse)   | 50|                 0|             0|     0|
-|       |fastglm (streamed) | 50|                 0|             0|     0|
-|       |glm.fit            |  0|                 0|             0|    50|
-|       |glm2               |  0|                 0|             0|    50|
-|D5     |fastglm            | 50|                 0|             0|     0|
-|       |fastglm (sparse)   | 50|                 0|             0|     0|
-|       |fastglm (streamed) | 50|                 0|             0|     0|
-|       |glm.fit            | 50|                 0|             0|     0|
-|       |glm2               | 50|                 0|             0|     0|
-|D6     |fastglm            | 50|                 0|             0|     0|
-|       |fastglm (sparse)   | 50|                 0|             0|     0|
-|       |fastglm (streamed) | 50|                 0|             0|     0|
-|       |glm.fit            | 50|                 0|             0|     0|
-|       |glm2               | 50|                 0|             0|     0|
+### A maximum at the limit of the valid values
 
+Many links do not restrict the predicted means to valid values. With a log link, a probability can exceed one, and with an identity link, the mean of a count can be negative. The estimates must then satisfy a constraint for each observation, and the maximum of the likelihood can lie where one of these constraints is just met.
 
+A small example can be verified by hand. Consider the counts 0, 1, and 5 at $x = 0, 1, 2$, and a Poisson model with mean $\mu = a + b x$. Apart from a constant, the log likelihood is
+$$
+\log(a + b) + 5 \log(a + 2b) - (3a + 3b),
+$$
+and the mean at $x = 0$ requires $a \ge 0$. If $a = 0$, the log likelihood is $6 \log b - 3b$ plus a constant, which is largest at $b = 2$. At this point the derivative with respect to $a$ is
+$$
+\frac{1}{a + b} + \frac{5}{a + 2b} - 3 = \frac{1}{2} + \frac{5}{4} - 3 = -1.25 .
+$$
+A smaller intercept would increase the likelihood, but it would make the mean at $x = 0$ negative. Because the log likelihood is concave, $a = 0$ and $b = 2$ are the maximum likelihood estimates.
 
-
-``` r
-plot_ok("glm")
+```{r}
+tiny <- data.frame(x = 0:2, y = c(0, 1, 5))
+tiny_fit <- suppressWarnings(fastglm(y ~ x, data = tiny, family = poisson("identity")))
+round(coef(tiny_fit), 4)
+tiny_fit$convergence.reason
 ```
 
-<div class="figure">
-<img src="stability-figs/glm-plot-1.png" alt="plot of chunk glm-plot" width="100%" />
-<p class="caption">plot of chunk glm-plot</p>
-</div>
+The estimates agree with the calculation, and the reason `"converged_boundary"` states that the maximum lies at the limit of the valid values. The function `glm()` cannot start for these data. Its first update is a weighted least squares fit with the following coefficients, and the negative intercept is not a valid mean.
 
-On the boundary designs `glm.fit()` and *glm2* stop with an error in every data set, because the starting values or a later step leave the valid region; *fastglm* reaches the maximum in nearly all of them. The two *fastglm* fits that are not counted as ok, one in D1 and one in D3, stopped at the default iteration limit (100) within about 3e-6 (relative) of the maximum and are reported as not converged: Fisher scoring converges only linearly for non-canonical links, more slowly as fitted means approach a bound, and these fits converge at the maximum in 116 and 225 iterations with a larger `maxit`. On the interior designs all methods agree.
-
-## Negative binomial models
-
-D7 and D8 use square-root and identity links with maxima on the boundary, D9 is nearly Poisson (true `theta = 2000`), and D10 has strong overdispersion (`theta = 0.03`).
-
-
-``` r
-summary_table("nb")
+```{r}
+coef(lm(y ~ x, data = tiny, weights = 1 / (y + 0.1)))
 ```
 
+The usual standard errors are not appropriate at such a maximum. Their justification requires that the derivative of the log likelihood is zero at the estimate, whereas here it is $-1.25$ for the intercept.
 
+### A likelihood that is nearly constant
 
-|Design |Method           | ok| false convergence| not converged| error|
-|:------|:----------------|--:|-----------------:|-------------:|-----:|
-|D7     |fastglm          | 50|                 0|             0|     0|
-|       |fastglm (sparse) | 50|                 0|             0|     0|
-|       |MASS::glm.nb     |  0|                 0|             0|    50|
-|D8     |fastglm          | 50|                 0|             0|     0|
-|       |fastglm (sparse) | 50|                 0|             0|     0|
-|       |MASS::glm.nb     |  0|                 0|             0|    50|
-|D9     |fastglm          | 50|                 0|             0|     0|
-|       |fastglm (sparse) | 50|                 0|             0|     0|
-|       |MASS::glm.nb     |  3|                 0|            47|     0|
-|D10    |fastglm          | 50|                 0|             0|     0|
-|       |fastglm (sparse) | 50|                 0|             0|     0|
-|       |MASS::glm.nb     | 43|                 0|             5|     2|
+In a negative binomial model, the variance is $\mu + \mu^2 / \theta$. If the counts vary no more than a Poisson model predicts, the likelihood increases with $\theta$ without reaching a maximum. An algorithm that searches for a finite value then makes ever smaller improvements until it reaches its limit on the number of iterations. The best fit is the Poisson model, which corresponds to $\theta = \infty$.
 
+### Infinite estimates
 
+In logistic regression, a coefficient has no finite estimate if a predictor separates the two outcomes. The likelihood then approaches its upper limit as the coefficient increases, and the algorithm stops when the remaining improvement is negligible. The fit is reported as converged, with a warning that fitted probabilities are numerically zero or one, and with a very large coefficient and standard error. The command `fastglm_diagnostics(fit)$infinite.estimates` names the coefficients concerned. The vignette on [bias reduction](firth-fastglm.html) describes this problem and a remedy.
 
+### Convergence reported away from the maximum
 
-``` r
-plot_ok("nb")
+A common rule stops an algorithm when the likelihood changes little between two iterations. If an update leads to invalid values, it is usually shortened. After many such reductions the update is so short that the likelihood hardly changes, although a better fit exists. The rule is then satisfied, and the software reports convergence. The function `glm()` adds the warning "algorithm stopped at boundary value" in this situation. The warning does not show whether the maximum was found. In 100 simulated data sets for a model of risk ratios, which the [simulation study](#stab-simulation) describes, all fits of `glm.fit()` from valid starting values gave this warning. The estimates were accurate in `r count(study, "S4", "standard_adjusted", good)` data sets and inaccurate in `r count(study, "S4", "standard_adjusted", "inaccurate.warning")`.
+
+## Messages and suggested actions {#stab-messages}
+
+Each fit contains the element `converged`, and `convergence.reason` states why the algorithm stopped.
+
+| `convergence.reason` | Interpretation | Suggested action |
+|:---|:-----|:------|
+| `"converged"`, `"score_and_predictor_step"` | The maximum was found. The second value is used by ordinal models. | None, unless a warning mentions fitted probabilities of zero or one. In that case see the vignette on [bias reduction](firth-fastglm.html). |
+| `"converged_boundary"` | The maximum was found, and at least one fitted value is at the limit of the valid values. | The estimates can be reported, but not the usual standard errors, intervals, and tests. Consider a link for which all predictions are valid, as shown below. |
+| `"theta_infinite"` | Negative binomial model: the Poisson model has the highest likelihood. | Use the returned fit, which is the Poisson fit. |
+| `"theta_boundary"` | Zero-inflated negative binomial model: the counts show no overdispersion beyond the additional zeros. | Fit the zero-inflated Poisson model. |
+| `"iteration_limit"` | The limit on the number of iterations was reached. | Increase `maxit`. |
+| `"step_halving_failed"` | No update improved the fit, although the maximum was not reached. | Look for predictors that are almost collinear or have very different scales, use the default decomposition `method = 0`, and supply other starting values. |
+| `"ordering_boundary"` | Ordinal model with effects that differ between categories: the cumulative probabilities touch, and the maximum was not found. | Let fewer effects differ between categories. |
+| `"not_converged"` | The algorithm for a zero-inflated model stopped before the maximum was found. | Increase the number of iterations, or use fewer predictors in the part for zeros. |
+
+If `converged` is `FALSE`, the estimates should not be interpreted. Two examples show how the messages are used.
+
+### Too few iterations
+
+```{r}
+short <- suppressWarnings(fastglm(model, data = births, family = binomial("log"), maxit = 5))
+short$convergence.reason
 ```
 
-<div class="figure">
-<img src="stability-figs/nb-plot-1.png" alt="plot of chunk nb-plot" width="100%" />
-<p class="caption">plot of chunk nb-plot</p>
-</div>
+With a limit of 5 iterations, the fit from the first section stops early. Its deviance is `r sprintf("%.2f", short$deviance)`, compared with `r sprintf("%.2f", fit$deviance)` at the maximum. The default limit of 100 is sufficient in this example.
 
+### Risk differences
 
+An identity link estimates differences in probability. For the same data, the maximum lies at the limit of the valid probabilities.
 
-`MASS::glm.nb()` does not fit the square-root and identity designs, and near the Poisson limit it seldom reports convergence. In 42 of the 50 nearly Poisson data sets the likelihood is highest in the Poisson limit; *fastglm* returns `theta = Inf` there, with the Poisson fit and a warning.
-
-## Hurdle and zero-inflated models
-
-
-``` r
-summary_table(c("hurdle", "zi"))
+```{r, warning = TRUE}
+difference <- fastglm(model, data = births, family = binomial("identity"))
+range(fitted(difference))
 ```
 
+One birth has a fitted probability of zero. The estimates are correct for this model, but we cannot attach the usual standard errors to them. A logistic model avoids the problem, because all of its predictions are valid. It provides a risk difference if we predict the probability for each mother with and without smoking and average the differences.
 
-
-|Design |Method         | ok| false convergence| not converged| error|
-|:------|:--------------|--:|-----------------:|-------------:|-----:|
-|D11    |fastglm        | 50|                 0|             0|     0|
-|       |pscl::hurdle   | 50|                 0|             0|     0|
-|D12    |fastglm        | 50|                 0|             0|     0|
-|       |pscl::zeroinfl | 50|                 0|             0|     0|
-|D13    |fastglm        | 50|                 0|             0|     0|
-|       |pscl::zeroinfl | 50|                 0|             0|     0|
-
-
-
-
-``` r
-plot_ok(c("hurdle", "zi"), ncol = 3L)
+```{r}
+logistic <- fastglm(model, data = births, family = binomial())
+fastglm_average(logistic, newdata = transform(births, smoke = 0),
+                contrast = function(X) { X[, "smoke"] <- 1; X })
 ```
 
-<div class="figure">
-<img src="stability-figs/count-plot-1.png" alt="plot of chunk count-plot" width="100%" />
-<p class="caption">plot of chunk count-plot</p>
-</div>
+According to this model, the probability of a low birth weight would on average be about 17 percentage points higher if all mothers smoked than if none did, with a wide confidence interval. This estimate assumes that the adjustment for the other variables is sufficient. Such an average effect also remains available when the log-binomial model of the first section has its maximum at the limit.
 
+## Confirmation of the estimates with glm() {#stab-check}
 
+The messages in the previous section are produced by *fastglm* itself. For an important analysis, it can be reassuring to confirm with other software that the estimates maximize the likelihood. The function `glm()` is suitable for this purpose because it fits the same model with different code. In the example on low birth weight, `glm()` stopped with an error because it had no valid starting values. The estimates from *fastglm* are valid starting values, so we can pass them to `glm()` through the argument `start`.
 
-The hurdle and zero-inflated fits agree with *pscl* in every data set. In 3 of the zero-inflated negative binomial data sets (D12) the likelihood is highest in the zero-inflated Poisson limit; *fastglm* stops with `theta` at its upper bound and `convergence.reason = "theta_boundary"`. Zero-inflated likelihoods can have several local maxima, and *fastglm* certifies a local maximum; it does not search among them.
-
-## Ordinal models with threshold-specific effects
-
-D14 and D15 are partial proportional odds models, where the cumulative probabilities must stay ordered at every observation; in some data sets the maximum lies where they touch.
-
-
-``` r
-summary_table("ordinal")
+```{r}
+confirmed <- glm(model, family = binomial("log"), data = births, start = coef(fit))
+c(converged = confirmed$converged, iterations = confirmed$iter)
+round(cbind(fastglm = coef(fit), glm = coef(confirmed)), 3)
 ```
 
+In each iteration, `glm()` computes new coefficients from the current ones, and the two sets are equal only at the maximum of the likelihood. Here `glm()` stopped after one iteration, and its coefficients agree with those of *fastglm* to three decimal places. Both functions therefore report the same maximum.
 
+For comparison, we repeat the calculation with the fit from the previous section that was stopped after 5 iterations, before the maximum was found.
 
-|Design |Method             | ok| false convergence| not converged| error|
-|:------|:------------------|--:|-----------------:|-------------:|-----:|
-|D14    |fastglm            | 50|                 0|             0|     0|
-|       |fastglm (streamed) | 50|                 0|             0|     0|
-|       |ordinal::clm       | 49|                 1|             0|     0|
-|D15    |fastglm            | 50|                 0|             0|     0|
-|       |fastglm (streamed) | 50|                 0|             0|     0|
-|       |ordinal::clm       | 46|                 0|             3|     1|
-
-
-
-
-``` r
-plot_ok("ordinal")
+```{r}
+from_short <- suppressWarnings(
+  glm(model, family = binomial("log"), data = births, start = coef(short), maxit = 10000))
+c(converged = from_short$converged, iterations = from_short$iter)
+round(cbind(stopped_early = coef(short), glm = coef(from_short), fastglm = coef(fit)), 3)
 ```
 
-<div class="figure">
-<img src="stability-figs/ordinal-plot-1.png" alt="plot of chunk ordinal-plot" width="100%" />
-<p class="caption">plot of chunk ordinal-plot</p>
-</div>
+This time `glm()` required `r format(from_short$iter, big.mark = ",")` iterations and changed the coefficients, which indicates that the estimates of the stopped fit did not maximize the likelihood. The new coefficients differ from those of the complete *fastglm* fit, shown in the last column, by at most `r sprintf("%.3f", max(abs(coef(from_short) - coef(fit))))`.
 
-*fastglm* reaches the maximum in every data set, certifying boundary maxima as `"converged_boundary"`. In one probit data set no observation with `z = 1` falls in the third category, so at the maximum the second and third cumulative probabilities coincide for all of those observations. The `ordinal::clm()` fit counted as a false convergence reports convergence at a point where the cumulative probabilities cross at some observations, which is outside the model.
+This comparison is not informative if `convergence.reason` is `"converged_boundary"`. From such estimates, the next update of `glm()` usually leads to invalid means and is rejected, so `glm()` stops at its starting values with the warning "algorithm stopped at boundary value", whether or not they are the maximum.
 
-## Summary
+## Algorithm {#stab-algorithm}
 
-Across these designs, no *fastglm* fit was reported as converged away from the maximum. In every design, *fastglm* reached the maximum in at least 90% of the data sets and at least as often as each comparison method, and dense, sparse, and streamed *fastglm* fits that converged agree to 3.5e-9 (relative).
+Generalized linear models are fitted by iteratively reweighted least squares. At the current estimates, the log likelihood is approximated by a weighted least squares problem, whose solution provides the next estimates. In *fastglm*, this update is modified in three situations.
 
-# Negative binomial fits across twelve scenarios
+* The first update leads to invalid fitted values. It is then moved toward the model that contains only an intercept, for which the fitted mean is the average response and thus valid. For this reason starting values are rarely needed.
+* A later update leads to invalid fitted values. The observation that reaches its limit first is held between its current value and the limit, and the least squares problem is solved again for the remaining directions. In the example with three counts, the mean at $x = 0$ approaches zero in this way while the slope continues to converge to 2. If the whole update were shortened instead, the slope would also stop changing.
+* The update increases the deviance. It is then halved until the deviance no longer increases, as proposed by Marschner (2011).
 
-The twelve scenarios below, each with 50 data sets, vary one feature of a negative binomial design at a time. Both log likelihoods are evaluated with `dnbinom()` at each fit's estimates, because `logLik()` for `MASS::glm.nb()` loses precision at very large `theta`.
+The decision that a fit has converged does not rely only on the size of the last change. Let $U$ be the score, that is, the derivative of the log likelihood with respect to the coefficients, and let $\mathcal{I}$ be the Fisher information. A full update changes the coefficients by $\mathcal{I}^{-1} U$. According to the quadratic approximation, it increases the log likelihood by
+$$
+U^\top \mathcal{I}^{-1} U - \tfrac{1}{2}\, U^\top \mathcal{I}^{-1} U = \tfrac{1}{2}\, U^\top \mathcal{I}^{-1} U ,
+$$
+and thus decreases the deviance by $U^\top \mathcal{I}^{-1} U$ if the dispersion is one. A fit is reported as converged only if this predicted decrease is negligible relative to the deviance. If an update was shortened many times, the last change is small but the predicted decrease is not, and the fit is reported as not converged. Observations held at their limit are excluded from this calculation, and they are released if moving them back would improve the fit.
 
+Models with an additional parameter, such as $\theta$ in the negative binomial model, use the same rule for all parameters together. The negative binomial fit is also compared with the Poisson model.
 
-``` r
-suppressPackageStartupMessages(library(MASS))
-gen <- function(seed, n, p, theta, coef_sd = 0.5, intercept = 1.0,
-                collinear = FALSE, outliers = 0L, x_sd = 1.0) {
-    set.seed(seed)
-    X <- cbind(1, matrix(rnorm(n * (p - 1), sd = x_sd), n, p - 1))
-    if (collinear && p >= 3) X[, p] <- X[, 2] + rnorm(n, sd = 1e-3)
-    beta <- c(intercept, rnorm(p - 1, sd = coef_sd))
-    mu <- exp(pmin(as.vector(X %*% beta), 12))
-    y <- MASS::rnegbin(n, mu = mu, theta = theta)
-    if (outliers > 0) {
-        idx <- sample.int(n, outliers)
-        y[idx] <- y[idx] + round(stats::rnbinom(outliers, size = theta, mu = max(mu) * 50))
-    }
-    list(X = X, y = y)
-}
-scen <- list(
-  baseline      = list(n = 200, p = 3,  theta = 1,    coef_sd = 0.5),
-  wide_mu       = list(n = 200, p = 9,  theta = 1,    coef_sd = 1.4, intercept = 4),
-  extreme_mu    = list(n = 200, p = 12, theta = 1,    coef_sd = 1.6, intercept = 5),
-  tiny_theta    = list(n = 200, p = 3,  theta = 0.05, coef_sd = 0.6),
-  vtiny_theta   = list(n = 200, p = 3,  theta = 0.01, coef_sd = 0.6),
-  near_poisson  = list(n = 200, p = 3,  theta = 5000, coef_sd = 0.5),
-  small_n       = list(n = 40,  p = 5,  theta = 1,    coef_sd = 0.7),
-  high_dim      = list(n = 120, p = 60, theta = 2,    coef_sd = 0.5),
-  collinear     = list(n = 200, p = 6,  theta = 1,    coef_sd = 0.6, collinear = TRUE),
-  outliers      = list(n = 200, p = 4,  theta = 1,    coef_sd = 0.5, outliers = 5L),
-  big_intercept = list(n = 200, p = 4,  theta = 0.5,  coef_sd = 1.2, intercept = 6),
-  many_zeros    = list(n = 200, p = 4,  theta = 0.3,  coef_sd = 0.6, intercept = -0.5)
-)
+## Simulation study {#stab-simulation}
+
+The previous sections explain why a fit can fail. To examine how often this happens, we simulated 100 data sets in each of fifteen settings. Two of them, the gamma and logistic models, are ordinary models for comparison. We chose most of the others because they are difficult for the reasons described above, so the results do not represent the average application.
+
+```{r settings, echo = FALSE}
+settings <- read.csv(text = "id|model|n|k|feature
+S1|Poisson, identity link|1,500|5|Some true means are only 0.03; prior weights
+S2|Poisson, square-root link|1,200|4|Some true means are close to 0; offset
+S3|Binomial, identity link|1,500|4|Some true probabilities are 0.01 or 0.99
+S4|Binomial, log link|1,500|5|Some true probabilities are 1
+S5|Gamma, inverse link|1,000|5|None (for comparison)
+S6|Logistic|3,000|10|None (for comparison)
+S7|Negative binomial, square-root link|800|4|Some true means are close to 0
+S8|Negative binomial, identity link|800|3|Some true means are only 0.03
+S9|Negative binomial, almost Poisson|400|12|Theta = 2000
+S10|Negative binomial, strong overdispersion|300|4|Theta = 0.03
+S11|Hurdle negative binomial|600|7|Strong overdispersion, theta = 0.15
+S12|Zero-inflated negative binomial|600|4|Small means, theta = 1.2
+S13|Zero-inflated Poisson|800|4|Additional zeros
+S14|Ordinal, logit link|300|8|Effect of one predictor differs between categories
+S15|Ordinal, probit link|250|8|Effect of one predictor differs between categories", sep = "|", colClasses = "character")
+knitr::kable(settings[-1], align = "lrrl", row.names = FALSE,
+             col.names = c("Model", "Observations", "Coefficients", "Possible source of difficulty"))
 ```
 
+In the first four settings, and in the seventh and eighth, some true means are at or near the limit of the valid values, so that the maximum of the likelihood often lies at the limit.
 
-``` r
-fit_both <- function(d) {
-    X <- d$X; y <- d$y
-    m_ok <- FALSE; m_warn <- FALSE; m_ll <- NA_real_
-    tryCatch(withCallingHandlers({
-        m <- MASS::glm.nb(y ~ X[, -1], control = glm.control(maxit = 50))
-        m_ok <- isTRUE(m$converged)
-        m_ll <- sum(dnbinom(y, size = m$theta, mu = fitted(m), log = TRUE))
-    }, warning = function(w) { m_warn <<- TRUE; invokeRestart("muffleWarning") }),
-    error = function(e) NULL)
-    f_ok <- FALSE; f_ll <- NA_real_; f_inf <- FALSE
-    tryCatch(suppressWarnings({
-        f <- fastglm_nb(X, y)
-        f_ok <- isTRUE(f$converged)
-        f_ll <- sum(dnbinom(y, size = f$theta, mu = f$fitted.values, log = TRUE))
-        f_inf <- is.infinite(f$theta)
-    }), error = function(e) NULL)
-    c(m_ok = m_ok && is.finite(m_ll), m_clean = m_ok && is.finite(m_ll) && !m_warn,
-      f_ok = f_ok && is.finite(f_ll), f_inf = f_inf, m_ll = m_ll, f_ll = f_ll)
-}
-nb12 <- do.call(rbind, lapply(names(scen), function(nm) {
-    M <- t(vapply(seq_len(50), function(r)
-        fit_both(do.call(gen, c(list(seed = 10000 * match(nm, names(scen)) + r), scen[[nm]]))), numeric(6)))
-    both <- M[, "m_ok"] == 1 & M[, "f_ok"] == 1
-    data.frame(Scenario = nm, `MASS clean` = sum(M[, "m_clean"]), fastglm = sum(M[, "f_ok"]),
-               `theta = Inf` = sum(M[, "f_inf"]), `Both` = sum(both),
-               `fastglm lower` = sum(both & M[, "f_ll"] < M[, "m_ll"] - 1e-3),
-               `MASS lower` = sum(both & M[, "m_ll"] < M[, "f_ll"] - 1e-3), check.names = FALSE)
-}))
+### Functions and settings
+
+We compared *fastglm* with functions that are commonly used for the same models: `glm.fit()`, on which `glm()` is based, `glm.nb()` in *MASS*, `hurdle()` and `zeroinfl()` in *pscl*, and `clm()` in *ordinal*. Each function was used with its default settings. We also used `glm.fit()` with valid starting values and up to 10,000 iterations, and `glm.nb()` and `clm()` with up to 1,000 iterations. For the negative binomial models with square-root and identity links, `glm.nb()` also received valid starting values. *fastglm* was used only with its default settings.
+
+### Definition of an accurate fit
+
+We calculated the log likelihood of each fit from its estimated coefficients with the same function for all packages. For the first six models it equals minus half the deviance. The maximum was also computed with a general optimization method, and the best of all results for a data set served as the reference. A fit is *accurate* if its log likelihood is at most 0.1 below the reference. For comparison, a likelihood ratio test of one coefficient at the 5% level rejects when the log likelihoods of the two models differ by more than 1.92, so a difference of 0.1 has little influence on conclusions. Warnings do not enter this definition, because a fit with a warning can be accurate. They are reported separately below.
+
+### Accurate fits by model
+
+```{r figure, echo = FALSE, fig.alt = "Number of accurate fits among 100 data sets, for fifteen models and up to three ways of fitting each"}
+library(ggplot2)
+standard <- c("glm.fit", "glm.nb", "hurdle", "zeroinfl", "clm")
+ways <- c(fastglm = "fastglm", standard = "other function, default settings",
+          standard_adjusted = "other function, adjusted settings")
+shown <- subset(study, method %in% names(ways))
+shown$fit <- factor(ways[shown$method], ways)
+shown$panel <- factor(paste0(standard[findInterval(match(shown$setting, all_settings), c(1, 7, 11, 12, 14))], "()"),
+                      paste0(standard, "()"))
+shown$row <- factor(settings$model[match(shown$setting, settings$id)], rev(settings$model))
+ggplot(shown, aes(accurate + accurate.warning, row, color = fit, shape = fit)) +
+  geom_point(size = 2.3, stroke = 0.9, position = position_dodge(width = 0.7, orientation = "y",
+                                                               reverse = TRUE)) +
+  facet_grid(panel ~ ., scales = "free_y", space = "free_y") +
+  scale_color_manual(values = c("#0072B2", "gray35", "gray55")) +
+  scale_shape_manual(values = c(16, 2, 0)) +
+  scale_x_continuous(limits = c(0, 100), breaks = seq(0, 100, 20)) +
+  labs(x = "Accurate fits (of 100 data sets)", y = NULL, color = NULL, shape = NULL) +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "top", panel.grid.minor = element_blank(),
+        strip.text.y = element_text(angle = 0, hjust = 0, family = "mono", size = 9),
+        panel.spacing = unit(0.6, "lines"))
 ```
 
+The label on the right names the other function for each group of models. The fits of *fastglm* were accurate in `r format(count(study, all_settings, "fastglm", good), big.mark = ",")` of the 1,500 data sets. `r c("One", "Two", "Three")[count(study, all_settings, "fastglm", c("inaccurate", "inaccurate.warning"))]` fits, both of the zero-inflated negative binomial model, were not accurate, and one of them gave no warning. In `r count(study, all_settings, "fastglm", "iteration.limit")` data sets with identity links, *fastglm* reached its limit of 100 iterations and reported that it had not converged, although the estimates were accurate.
 
-``` r
-knitr::kable(nb12, row.names = FALSE)
+For the gamma, logistic, hurdle, and zero-inflated Poisson models, the other functions were accurate in all data sets as well. For the zero-inflated negative binomial model, `zeroinfl()` was accurate in `r count(study, "S12", "standard", good)` data sets and *fastglm* in `r count(study, "S12", "fastglm", good)`. In one data set, both functions stopped at the same point, 1.8 below the best log likelihood that we found. This is possible because the likelihood of such a model can have several local maxima.
+
+For the almost Poisson counts, all fits of `glm.nb()` with default settings were accurate. In `r count(study, "S9", "standard", "accurate.warning")` of the 100 data sets, the function warned that a limit on the number of iterations had been reached. A larger limit led to an error in `r count(study, "S9", "standard_adjusted", "error")` data sets, in all of which the Poisson model had the highest likelihood. After such a warning, it is therefore useful to compare the fit with a Poisson model.
+
+### Models with restricted means
+
+The differences are large for the first four models. With its default settings, `glm.fit()` stopped with an error in all 400 data sets, because it found no valid starting values. The table shows the results with valid starting values and up to 10,000 iterations.
+
+```{r restricted, echo = FALSE}
+restricted <- subset(study, method == "standard_adjusted" & setting %in% paste0("S", 1:4))
+knitr::kable(data.frame(settings$model[1:4], restricted$accurate + restricted$accurate.warning,
+                        restricted$inaccurate + restricted$inaccurate.warning, restricted$error,
+                        sprintf("%.1f", restricted$median.gap)),
+             row.names = FALSE, align = "lrrrr",
+             col.names = c("Model", "Accurate", "Not accurate", "Error", "Median difference, if not accurate"))
 ```
 
+Each row has 100 data sets. The last column is the median amount by which the log likelihood of the fits that are not accurate was below the best value. For the Poisson model with a square-root link and the binomial model with an identity link, it is more than four times the value of 1.92 that decides a test of one coefficient, so tests based on these fits can lead to wrong conclusions. All fits of `glm.fit()` in this table, including the accurate ones, gave the warning that the algorithm stopped at a boundary value. The results of *glm2*, which modifies `glm.fit()` to prevent an increase of the deviance, were almost identical, because the difficulty here is the restriction on the means.
 
+The package *logbin* is designed for the binomial model with a log link. Its method `"ab"` requires valid probabilities for the observations in the data, as `glm()` and *fastglm* do. It was accurate in `r count(study, "S4", "logbin", good)` of 100 data sets, and in the others the median difference was `r sprintf("%.1f", study$median.gap[study$setting == "S4" & study$method == "logbin"])`. According to its documentation, the default method of *logbin* requires valid probabilities for all combinations of the observed values of the predictors, including combinations that do not occur in the data. The same is true of the package *addreg* for models with an identity link. This stricter condition can be preferable for predictions. It defines a different set of possible estimates, so a comparison of the likelihoods would not be meaningful.
 
-|Scenario      | MASS clean| fastglm| theta = Inf| Both| fastglm lower| MASS lower|
-|:-------------|----------:|-------:|-----------:|----:|-------------:|----------:|
-|baseline      |         50|      50|           0|   50|             0|          0|
-|wide_mu       |         34|      50|           0|   35|             0|          1|
-|extreme_mu    |         23|      50|           0|   29|             0|          6|
-|tiny_theta    |         47|      50|           0|   48|             0|          0|
-|vtiny_theta   |         16|      50|           0|   27|             0|          9|
-|near_poisson  |         17|      50|          32|   33|             0|          0|
-|small_n       |         48|      50|           0|   50|             0|          0|
-|high_dim      |          3|      50|          46|   24|             0|          1|
-|collinear     |         50|      50|           0|   50|             0|          0|
-|outliers      |         40|      50|           0|   42|             0|          0|
-|big_intercept |         47|      50|           0|   47|             0|          0|
-|many_zeros    |         50|      50|           0|   50|             0|          0|
+### Ordinal models
 
+In the two ordinal models, the effect of one predictor differs between the categories. The cumulative probabilities of the categories must then increase for each observation, since a category would otherwise have a negative probability. In `r count(study, c("S14", "S15"), "fastglm", "limit")` of the 200 data sets, the maximum lies where two cumulative probabilities are equal, and *fastglm* reported this with `"converged_boundary"`. The function `clm()` does not impose the restriction. For `r count(study, c("S14", "S15"), "standard", c("inaccurate", "inaccurate.warning"))` data sets, its estimates imply negative probabilities for some individuals. These fits are counted as not accurate, although their unrestricted likelihood is higher. In three of these data sets, `clm()` gave no warning.
 
+## Negative binomial models {#stab-negbin}
 
+A second study concerns negative binomial models with a log link, which are more common in practice. It has twelve scenarios with 100 data sets each. Most have 200 observations, and each differs from the first scenario in the respect that is named in the table. The settings of the functions and the definition of an accurate fit are the same as before.
 
-``` r
-descriptions <- c(
-  baseline      = "well-conditioned reference case",
-  wide_mu       = "fitted means span many orders of magnitude",
-  extreme_mu    = "even wider mean range, p = 12",
-  tiny_theta    = "heavy overdispersion (theta = 0.05)",
-  vtiny_theta   = "extreme overdispersion (theta = 0.01)",
-  near_poisson  = "nearly Poisson (theta = 5000)",
-  small_n       = "small sample, n = 40",
-  high_dim      = "high dimensional, p = 60",
-  collinear     = "near-collinear design column",
-  outliers      = "five extreme response outliers",
-  big_intercept = "large intercept inflates the mean scale",
-  many_zeros    = "low mean, many zeros (theta = 0.3)"
-)
-nb12_long <- rbind(
-  data.frame(Scenario = nb12$Scenario, Method = "fastglm", count = nb12$fastglm),
-  data.frame(Scenario = nb12$Scenario, Method = "MASS::glm.nb", count = nb12[["MASS clean"]]))
-nb12_long$Method <- factor(nb12_long$Method, levels = c("MASS::glm.nb", "fastglm"))
-nb12_long$panel <- factor(paste0(nb12_long$Scenario, ": ", descriptions[nb12_long$Scenario]),
-                          levels = paste0(names(scen), ": ", descriptions[names(scen)]))
-ggplot(nb12_long, aes(count, Method, colour = Method, shape = Method)) +
-  geom_segment(aes(x = 0, xend = count, yend = Method), linewidth = 0.5, alpha = 0.5) +
-  geom_point(size = 2.4) +
-  facet_wrap(~ panel, ncol = 3, labeller = label_wrap_gen(width = 30)) +
-  scale_x_continuous(limits = c(0, 50), breaks = seq(0, 50, 10), expand = expansion(add = 1.5)) +
-  scale_colour_manual(values = method_colour) + scale_shape_manual(values = method_shape) +
-  labs(x = "converged fits (of 50 data sets); MASS::glm.nb counted only without a warning", y = NULL) +
-  theme_bw(base_size = 10) +
-  theme(legend.position = "none", panel.grid.minor = element_blank(),
-        panel.grid.major.y = element_blank(), strip.background = element_rect(fill = "grey95"),
-        strip.text = element_text(hjust = 0))
+```{r negbin, echo = FALSE}
+scenario <- c(baseline = "Reference: 3 coefficients, $\\theta = 1$",
+              wide_mu = "Large differences between the means, 9 coefficients",
+              extreme_mu = "Very large differences between the means, 12 coefficients",
+              tiny_theta = "Strong overdispersion, $\\theta = 0.05$",
+              vtiny_theta = "Very strong overdispersion, $\\theta = 0.01$",
+              near_poisson = "Almost Poisson, $\\theta = 5000$",
+              small_n = "40 observations, 5 coefficients",
+              high_dim = "120 observations, 60 coefficients, $\\theta = 2$",
+              collinear = "Two almost identical predictors",
+              outliers = "Five extreme counts",
+              big_intercept = "Large means",
+              many_zeros = "Small means, many zeros")
+nb <- function(method, columns) vapply(names(scenario), function(s) count(nb_study, s, method, columns), 0)
+knitr::kable(data.frame(scenario, nb("fastglm", good), nb("standard", good), nb("standard", "accurate.warning"),
+                        nb("standard_adjusted", good)),
+             row.names = FALSE, align = "lrrrr",
+             col.names = c("Scenario", "fastglm, accurate", "glm.nb(), accurate", "of these with a warning",
+                           "glm.nb() with 1,000 iterations, accurate"))
 ```
 
-<div class="figure">
-<img src="stability-figs/nb12-plot-1.png" alt="plot of chunk nb12-plot" width="100%" />
-<p class="caption">plot of chunk nb12-plot</p>
-</div>
+All `r format(sum(nb("fastglm", good)), big.mark = ",")` fits of *fastglm* were accurate, compared with `r sum(nb("standard", good))` fits of `glm.nb()` with default settings and `r sum(nb("standard_adjusted", good))` with a larger limit on the number of iterations. In the reference scenario and with almost identical predictors, small samples, or many zeros, `glm.nb()` was accurate in all data sets. Its failures occurred mainly with means of very different size, very strong overdispersion, and many coefficients. With default settings, each fit of `glm.nb()` that was not accurate gave a warning, and `r sum(nb("standard", "error"))` calls ended with an error. A fit of `glm.nb()` without a warning was therefore accurate in all data sets of this study. With the larger limit, `r sum(nb("standard_adjusted", "inaccurate"))` fits that were not accurate gave no warning.
 
-"MASS clean" counts `MASS::glm.nb()` fits reported as converged without a warning; "fastglm" counts converged *fastglm* fits; "Both" counts data sets where both report convergence; the last two columns count those where one log likelihood is lower than the other by more than 0.001. *fastglm* converges in 600 of 600 data sets and *MASS* without a warning in 425.
+An accurate fit does not imply that the estimates are close to the true values. With 60 coefficients and 120 observations, the likelihood was highest for the Poisson model in `r count(nb_study, "high_dim", "fastglm", "limit")` of 100 data sets, although the data were generated with substantial overdispersion ($\theta = 2$). So many coefficients follow the individual counts closely, and little variation is left from which to estimate $\theta$. The maximum of the likelihood was found, but standard errors based on it would be too small. The remedy is a model with fewer coefficients or more data.
 
-# Limitations
+## Limitations {#stab-limitations}
 
-- Fisher scoring converges only linearly for non-canonical links, and fits whose fitted means approach a bound can need more than the default `maxit`; they are then reported as not converged.
-- Zero-inflated fits certify a local maximum; the likelihood can have others.
-- Bias-reduced fits (`firth = TRUE`) do not use the boundary step, and with identity, square-root, or log links whose estimate lies on the boundary they are reported as not converged.
-- An estimate on the boundary of the valid region (`"converged_boundary"`, `"theta_infinite"`) is a maximum, but Wald standard errors and tests do not have their usual justification there.
+* The simulations show how often accurate fits were obtained in the chosen settings. Other settings can lead to other results. The simulations do not evaluate whether a model is appropriate for the data, which the checks in the vignette on [counts](count-firth-fastglm.html) address for count models.
+* The likelihood of a zero-inflated model can have several local maxima. A converged fit is one of them, and *fastglm* does not search for others. In the simulation study this led to an inaccurate fit without a warning in one of 200 data sets.
+* With links other than the canonical link, convergence can be slow if fitted values are close to their limit. A larger value of `maxit` is then needed.
+* Bias-reduced fits (`firth = TRUE`) do not use the modified update for restricted means. If the estimate lies at the limit, these fits are reported as not converged.
+
+## Functions for convergence and diagnosis {#stab-functions}
+
+| Task | Functions |
+|:--|:--|
+| Determine whether and why a fit stopped | `fit$converged`, `fit$convergence.reason`, `fit$iter` |
+| Examine the score, the conditioning, and infinite estimates | `fastglm_diagnostics()` |
+| Locate observations at a limit in ordinal models | `fastglm_diagnostics(fit, boundary = TRUE)` |
+| Change the number of iterations or the tolerance | `maxit`, `tol` |
+| Supply starting values | `start` |
+| Estimate risk differences from a logistic model | `fastglm_average()` |
+| Obtain finite estimates for separated data | `firth = TRUE` |
+
+## Reproduction of the results {#stab-reproduce}
+
+The [script of the simulations](https://github.com/jaredhuling/fastglm/blob/master/benchmarks/stability/study.R) and the result of each fit are in the folder `benchmarks/stability` of the repository. The script takes the number of data sets for each setting and the number of processes. The complete study requires about half an hour of processor time. The results were obtained with the package versions listed in the file `versions.txt` of that folder.
+
+```
+Rscript study.R 100 6
+```
+
+## Reference {#stab-references}
+
+Marschner, I. C. (2011). glm2: Fitting generalized linear models with convergence problems. *The R Journal*, 3(2), 12-15. <https://doi.org/10.32614/RJ-2011-012>
 
 ## Disclaimer
 

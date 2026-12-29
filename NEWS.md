@@ -26,6 +26,13 @@
   quick guide, `fastglm`, and the example with many outcomes is in
   `large-data-fastglm`.
 
+* The vignette `stability-fastglm`, "Convergence and numerical stability", was
+  rewritten around an example with risk ratios, the convergence messages, and
+  the actions that they suggest. The simulation study was repeated. It now
+  compares all fits by the same likelihood function, counts accurate fits with
+  a warning separately from inaccurate ones, and includes *logbin*. The code and
+  the results are in `benchmarks/stability`.
+
 * `MASS::stepAIC()`, `MASS::dropterm()`, and `car::Anova()` now work for models
   that `fastglm()` fits with a formula. They stopped with a message about unused
   arguments because the fit stored controls that `glm.fit()` does not accept.

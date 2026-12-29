@@ -1,0 +1,8 @@
+R version 4.5.1 (2025-06-13)
+fastglm 0.1.6
+MASS 7.3.65
+glm2 1.2.1
+pscl 1.5.9
+ordinal 2023.12.4.1
+logbin 2.0.6
+CVXR 1.8.2
