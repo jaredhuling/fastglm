@@ -1,3 +1,4 @@
+#include "apple_products.h"
 #include <RcppEigen.h>
 #include "../inst/include/bias_reduction.h"
 // [[Rcpp::depends(RcppEigen)]]

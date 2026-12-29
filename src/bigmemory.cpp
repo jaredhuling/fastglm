@@ -1,3 +1,4 @@
+#include "apple_products.h"
 #include <algorithm>
 #include <iterator>
 #include <bigmemory/MatrixAccessor.hpp>

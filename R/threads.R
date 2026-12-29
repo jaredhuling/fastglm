@@ -31,6 +31,13 @@
 #' \code{\link{fastglm_bootstrap}} and \code{\link{fastglm_batch}} use one
 #' thread each.
 #'
+#' On Macs with Apple silicon and macOS 15 or later, large matrix products are
+#' computed by Apple's Accelerate library, which is several times faster for
+#' them than the code used elsewhere. The results are identical for every number
+#' of threads there as well, but they differ from those of other computers by
+#' rounding error. The environment variable \code{FASTGLM_ACCELERATE=0}, set
+#' before the package is loaded, turns this off.
+#'
 #' The default is half the physical cores (half the logical cores when the
 #' physical count is unavailable), at most 8 and at least 1. It is reduced to
 #' the values of the environment variables \code{OMP_THREAD_LIMIT} and

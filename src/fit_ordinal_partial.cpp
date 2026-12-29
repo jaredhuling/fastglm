@@ -1,3 +1,4 @@
+#include "apple_products.h"
 #include "../inst/include/ordinal_constrained.h"
 // [[Rcpp::depends(RcppEigen)]]
 using namespace fglm_ordinal_partial;

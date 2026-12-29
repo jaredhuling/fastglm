@@ -1,5 +1,6 @@
 #define EIGEN_DONT_PARALLELIZE
 
+#include "apple_products.h"
 #include <Rcpp.h>
 #include "../inst/include/glm.h"
 #include <RcppEigen.h>

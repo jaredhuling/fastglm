@@ -1,3 +1,4 @@
+#include "apple_products.h"
 #include <Rcpp.h>
 #include <RcppEigen.h>
 

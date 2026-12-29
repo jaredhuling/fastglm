@@ -1,3 +1,4 @@
+#include "apple_products.h"
 #include <RcppEigen.h>
 #include <cmath>
 #include <limits>

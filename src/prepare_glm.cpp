@@ -1,4 +1,5 @@
 #define EIGEN_DONT_PARALLELIZE
+#include "apple_products.h"
 #include <RcppEigen.h>
 #include "../inst/include/bias_reduction.h"
 using namespace Rcpp;

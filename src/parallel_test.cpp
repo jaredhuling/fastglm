@@ -1,6 +1,7 @@
 // Internal test export for the deterministic reductions in parallel_reduce.h.
 // Used only by tests/testthat/test-parallel-reduce.R and test-threads-glm.R.
 
+#include "apple_products.h"
 #include <RcppEigen.h>
 #include <cmath>
 #include <string>

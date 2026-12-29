@@ -1,5 +1,14 @@
 # fastglm 0.1.6
 
+* On Macs with Apple silicon and macOS 15 or later, large matrix products now
+  use Apple's Accelerate library. In first timings with one thread, logistic
+  regressions with 100 to 800 covariates took one third to one fifth of the
+  previous time with the Cholesky methods and about three quarters with the
+  default pivoted QR. Fits with 30 or fewer covariates changed little. Estimates
+  agree with the previous ones up to rounding error. Setting the environment
+  variable `FASTGLM_ACCELERATE=0` before the package is loaded turns this off.
+  Other systems are not affected.
+
 * On Linux, and wherever else fastglm is built with GCC, a forked worker (for
   example of `parallel::mclapply()`) could wait forever when it used more than
   one thread after its parent process had used threads. This happened when the

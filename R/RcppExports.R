@@ -257,6 +257,10 @@ fastglm_set_threads_cpp <- function(n) {
     .Call(`_fastglm_fastglm_set_threads_cpp`, n)
 }
 
+fastglm_apple_products_cpp <- function(on) {
+    .Call(`_fastglm_fastglm_apple_products_cpp`, on)
+}
+
 fastglm_note_load_cpp <- function(in_fork) {
     invisible(.Call(`_fastglm_fastglm_note_load_cpp`, in_fork))
 }

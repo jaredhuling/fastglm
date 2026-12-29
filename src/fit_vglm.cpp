@@ -1,5 +1,6 @@
 #define EIGEN_DONT_PARALLELIZE
 // bigmemory's BigMatrix.h relies on transitive includes (see fit_glm_dense.cpp).
+#include "apple_products.h"
 #include <algorithm>
 #include <iterator>
 #include <bigmemory/MatrixAccessor.hpp>

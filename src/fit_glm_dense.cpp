@@ -4,6 +4,7 @@
 // bigmemory's BigMatrix.h uses std::copy and std::back_inserter but relies on
 // transitive includes for <algorithm>/<iterator>. libc++ (clang >= 23) no longer
 // provides those transitively, so include them explicitly before the header.
+#include "apple_products.h"
 #include <algorithm>
 #include <iterator>
 

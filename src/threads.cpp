@@ -1,3 +1,4 @@
+#include "apple_products.h"
 #include <RcppEigen.h>
 #include <R_ext/Rdynload.h>
 #include "parallel_reduce.h"
@@ -21,6 +22,23 @@ int fastglm_set_threads_cpp(int n)
     if (n == NA_INTEGER || n < 1 || !fglm_par::has_openmp()) n = 1;
     fglm_par::set_thread_setting(n);
     return prev;
+}
+
+// Whether large matrix products use Apple's Accelerate library, and optionally a
+// new setting. NA in `on` changes nothing. Returns the previous setting, or NA
+// if the library is not available. Used by the tests.
+// [[Rcpp::export]]
+Rcpp::LogicalVector fastglm_apple_products_cpp(Rcpp::LogicalVector on)
+{
+#if defined(__APPLE__) && defined(__aarch64__)
+    fglm::apple::Library& l = fglm::apple::library();
+    if (!l.found) return Rcpp::LogicalVector::create(NA_LOGICAL);
+    const bool before = l.on;
+    if (on[0] != NA_LOGICAL) l.on = on[0] != 0;
+    return Rcpp::LogicalVector::create(before);
+#else
+    return Rcpp::LogicalVector::create(NA_LOGICAL);
+#endif
 }
 
 // Records the process that loads the package; in_fork is true when that
