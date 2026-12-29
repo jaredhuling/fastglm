@@ -456,7 +456,8 @@ predict.fastglm <- function(object, newdata = NULL,
         eta <- object$linear.predictors
         out <- if (type == "response") object$family$linkinv(eta) else eta
     } else {
-        design <- .prediction_design(object, newdata, offset)
+        structured <- type != "terms" && inherits(object$x, "xtx_matrix")
+        design <- .prediction_design(object, newdata, offset, structured = structured)
         x <- design$x; b <- coef(object); good <- !is.na(b)
         nonestimable <- rep(FALSE, nrow(x))
         if (!is.null(object$alias.relation) && !all(good)) {
@@ -466,9 +467,11 @@ predict.fastglm <- function(object, newdata = NULL,
             if (any(nonestimable)) warning("prediction is not estimable for some rows of the rank-deficient design", call. = FALSE)
         }
         if (!all(good)) x <- x[, good, drop = FALSE]
-        eta <- .model_eta(x, object, design$offset)
-        v <- dispersion * object$cov.unscaled[good, good, drop = FALSE]
+        joint <- if (structured && se.fit) .xtx_prediction(x, b[good], object$cov.unscaled)
+        eta <- if (is.null(joint)) .model_eta(x, object, design$offset) else joint$xb + design$offset
+        if (structured && length(eta)) names(eta) <- rownames(x)
         if (type == "terms") {
+            v <- dispersion * object$cov.unscaled[good, good, drop = FALSE]
             if (is.null(object$terms)) stop("term prediction requires a formula fit", call. = FALSE)
             aa <- attr(design$x, "assign")[good]
             labs <- attr(object$terms, "term.labels")
@@ -485,8 +488,11 @@ predict.fastglm <- function(object, newdata = NULL,
         } else {
             eta[nonestimable] <- NA_real_
             out <- eta
-            if (se.fit) se <- sqrt(pmax(0, dispersion * .model_quad_rows(x, object)))
-            if (se.fit) se[nonestimable] <- NA_real_
+            if (se.fit) {
+                q <- if (is.null(joint)) .model_quad_rows(x, object) else joint$diag_xvxt
+                se <- sqrt(pmax(0, dispersion * q))
+                se[nonestimable] <- NA_real_
+            }
             if (type == "response") {
                 if (se.fit) se <- se * abs(.glm_mu_eta(object,eta))
                 out <- object$family$linkinv(eta)

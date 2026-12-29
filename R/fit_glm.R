@@ -305,8 +305,13 @@ fastglmPure <- function(x, y,
     weights <- as.vector(weights)
     offset  <- as.vector(offset)
 
+    structured <- inherits(x, "xtx_matrix")
     is_sparse_matrix <- inherits(x, "dgCMatrix")
-    if (is_sparse_matrix)
+    if (structured) {
+        if (auto || !method %in% 2:3 || firth || !ncol(x) || inherits(x, "xtx_remote"))
+            stop("XtX requires a nonempty in-memory design, method = 'llt' or 'ldlt', and firth = FALSE.")
+        is_big_matrix <- FALSE
+    } else if (is_sparse_matrix)
     {
         is_big_matrix <- FALSE
         if (method != 2 & method != 3)
@@ -425,7 +430,8 @@ fastglmPure <- function(x, y,
                 } else
                 {
                     coefold <- start
-                    offset + as.vector(x %*% start)
+                    if (structured && is.numeric(start) && is.null(dim(start)) && isTRUE(all(start == 0)))
+                        offset else offset + as.vector(x %*% start)
                 }
             } else family$linkfun(mustart)
     mu <- linkinv(eta)
@@ -469,7 +475,8 @@ fastglmPure <- function(x, y,
         res$intercept <- any(is.int)
     } else if (!is_big_matrix)
     {
-        res <- fit_glm(x, drop(y), drop(weights), drop(offset),
+        design <- if (structured) .xtx_ops(x, fc, !is.null(coefold)) else x
+        res <- fit_glm(design, drop(y), drop(weights), drop(offset),
                        drop(start), drop(mu), drop(eta),
                        family$variance, family$mu.eta, family$linkinv, family$dev.resids,
                        family$valideta, family$validmu,
